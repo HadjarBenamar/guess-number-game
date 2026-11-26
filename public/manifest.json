@@ -1,7 +1,25 @@
 {
   "short_name": "GuessNumber",
   "name": "Guess The Number",
-  "icons": [],
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/cat-mascot.jpg",
+      "type": "image/jpeg",
+      "sizes": "450x450"
+    }
+  ],
   "start_url": "/",
   "background_color": "#FAFAF7",
   "theme_color": "#111111",
