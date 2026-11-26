@@ -42,13 +42,22 @@ export function DigitPad({
               key={d}
               type="button"
               disabled={isKeyDisabled}
+              draggable={!isKeyDisabled}
+              data-drag-digit={!isKeyDisabled ? d : undefined}
+              onDragStart={(e) => {
+                if (!isKeyDisabled) {
+                  e.dataTransfer.setData('text/plain', d);
+                  e.dataTransfer.effectAllowed = 'copy';
+                }
+              }}
               onClick={() => handleKeyClick(d)}
-              className={`h-10 sm:h-11 min-h-[40px] sm:min-h-[44px] rounded-lg text-lg sm:text-xl font-black tabular-nums transition-all flex items-center justify-center ${
+              title={isKeyDisabled ? undefined : `Digit ${d} · Tap or Drag to slot`}
+              className={`h-10 sm:h-11 min-h-[40px] sm:min-h-[44px] rounded-lg text-lg sm:text-xl font-black tabular-nums transition-all flex items-center justify-center select-none ${
                 isUsed
                   ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 line-through cursor-not-allowed'
                   : disabled
                   ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 cursor-not-allowed'
-                  : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer'
+                  : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer active:cursor-grabbing'
               }`}
             >
               {d}
@@ -84,13 +93,22 @@ export function DigitPad({
             <button
               type="button"
               disabled={isKeyDisabled}
+              draggable={!isKeyDisabled}
+              data-drag-digit={!isKeyDisabled ? '0' : undefined}
+              onDragStart={(e) => {
+                if (!isKeyDisabled) {
+                  e.dataTransfer.setData('text/plain', '0');
+                  e.dataTransfer.effectAllowed = 'copy';
+                }
+              }}
               onClick={() => handleKeyClick('0')}
-              className={`h-10 sm:h-11 min-h-[40px] sm:min-h-[44px] rounded-lg text-lg sm:text-xl font-black tabular-nums transition-all flex items-center justify-center ${
+              title={isKeyDisabled ? undefined : 'Digit 0 · Tap or Drag to slot'}
+              className={`h-10 sm:h-11 min-h-[40px] sm:min-h-[44px] rounded-lg text-lg sm:text-xl font-black tabular-nums transition-all flex items-center justify-center select-none ${
                 isUsed
                   ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 line-through cursor-not-allowed'
                   : disabled
                   ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 cursor-not-allowed'
-                  : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer'
+                  : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer active:cursor-grabbing'
               }`}
             >
               0

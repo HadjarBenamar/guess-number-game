@@ -9,7 +9,7 @@ import {
   off,
   DatabaseReference,
 } from 'firebase/database';
-import { GuessRecord } from '../types';
+import { GuessRecord } from '../types/index';
 
 export const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyDTxB8F3g8ZFp8ZjpPGjspOLN5OzF547uE',
@@ -35,11 +35,11 @@ export function getMyPlayerId(): string {
   return id;
 }
 
-// Generate unique 6-character alphanumeric room code (uppercase A-Z, 0-9)
+// Generate unique 4-character alphanumeric room code (uppercase A-Z, 0-9)
 export function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 4; i++) {
     code += chars.charAt(Math.floor(Math.random() * chars.length));
   }
   return code;
@@ -63,6 +63,10 @@ export interface RoomData {
   currentTurn: 'creator' | 'opponent';
   winner?: 'creator' | 'opponent' | null;
   leftPlayerId?: string | null;
+  rematch?: {
+    creator?: boolean;
+    opponent?: boolean;
+  };
 }
 
 // Create a new room in Firebase
@@ -179,6 +183,41 @@ export async function submitGuessToFirebase(
   }
 
   await update(ref(rtdb, `rooms/${code}`), updates);
+}
+
+// Request / accept rematch in the SAME room with the SAME opponent
+export async function requestRematchInFirebase(
+  code: string,
+  role: 'creator' | 'opponent',
+): Promise<void> {
+  const roomRef = ref(rtdb, `rooms/${code}`);
+  const snap = await get(roomRef);
+  if (!snap.exists()) return;
+  const room: RoomData = snap.val();
+
+  const otherRole = role === 'creator' ? 'opponent' : 'creator';
+  const otherAccepted = Boolean(room.rematch?.[otherRole]);
+
+  if (otherAccepted) {
+    // Both players agreed to rematch! Reset round state in the same room
+    await update(roomRef, {
+      status: 'secret_entry',
+      winner: null,
+      currentTurn: 'creator',
+      rematch: null,
+      'creator/secret': null,
+      'creator/secretReady': false,
+      'creator/guesses': null,
+      'opponent/secret': null,
+      'opponent/secretReady': false,
+      'opponent/guesses': null,
+    });
+  } else {
+    // This player requested rematch — waiting for opponent to accept
+    await update(roomRef, {
+      [`rematch/${role}`]: true,
+    });
+  }
 }
 
 // Leave room / forfeit

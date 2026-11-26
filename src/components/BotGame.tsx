@@ -41,7 +41,8 @@ export function BotGame({
     };
   });
 
-  const [currentGuess, setCurrentGuess] = useState<string>('');
+  const [guessSlots, setGuessSlots] = useState<(string | null)[]>([null, null, null, null]);
+  const [highlightedDigit, setHighlightedDigit] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showGiveUpConfirm, setShowGiveUpConfirm] = useState<boolean>(false);
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
@@ -50,16 +51,62 @@ export function BotGame({
   const guessesCount = activeGame.guesses.length;
   const guessesLeft = Math.max(0, 10 - guessesCount);
 
+  // Form current guess string from slots (or empty if not all 4 are filled)
+  const currentGuess = guessSlots.every((s) => s !== null && s !== '')
+    ? guessSlots.join('')
+    : guessSlots.filter(Boolean).join('');
+
   const handleAddDigit = (digit: string) => {
-    if (activeGame.isGameOver || currentGuess.length >= 4) return;
+    if (activeGame.isGameOver) return;
     setErrorMessage(null);
-    setCurrentGuess((prev) => prev + digit);
+    setGuessSlots((prev) => {
+      if (prev.includes(digit)) return prev;
+      const next = [...prev];
+      const emptyIdx = next.findIndex((s) => !s);
+      if (emptyIdx !== -1) {
+        next[emptyIdx] = digit;
+      }
+      return next;
+    });
   };
 
   const handleDeleteDigit = () => {
-    if (activeGame.isGameOver || currentGuess.length === 0) return;
+    if (activeGame.isGameOver) return;
     setErrorMessage(null);
-    setCurrentGuess((prev) => prev.slice(0, -1));
+    setGuessSlots((prev) => {
+      const next = [...prev];
+      for (let i = 3; i >= 0; i--) {
+        if (next[i]) {
+          next[i] = null;
+          break;
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSlotDrop = (digit: string, slotIndex: number) => {
+    if (activeGame.isGameOver) return;
+    setErrorMessage(null);
+    setGuessSlots((prev) => {
+      const next = [...prev];
+      const existingIdx = next.indexOf(digit);
+      if (existingIdx !== -1) {
+        next[existingIdx] = next[slotIndex];
+      }
+      next[slotIndex] = digit;
+      return next;
+    });
+  };
+
+  const handleSlotClick = (slotIndex: number) => {
+    if (activeGame.isGameOver) return;
+    setErrorMessage(null);
+    setGuessSlots((prev) => {
+      const next = [...prev];
+      next[slotIndex] = null;
+      return next;
+    });
   };
 
   const handleGuess = () => {
@@ -126,7 +173,7 @@ export function BotGame({
       });
     }
 
-    setCurrentGuess('');
+    setGuessSlots([null, null, null, null]);
     setErrorMessage(null);
   };
 
@@ -155,7 +202,8 @@ export function BotGame({
       startTime: Date.now(),
     };
     setActiveGame(newGame);
-    setCurrentGuess('');
+    setGuessSlots([null, null, null, null]);
+    setHighlightedDigit(null);
     setErrorMessage(null);
   };
 
@@ -279,9 +327,13 @@ export function BotGame({
       {/* Input Pad Area (Only while active) */}
       {!activeGame.isGameOver ? (
         <>
-          {/* Current Guess Display */}
+          {/* Current Guess Display (Supports drag & drop onto individual slots) */}
           <div className="my-0.5 flex flex-col items-center">
-            <CurrentGuessDisplay guess={currentGuess} />
+            <CurrentGuessDisplay
+              slots={guessSlots}
+              onSlotDrop={handleSlotDrop}
+              onSlotClick={handleSlotClick}
+            />
             {errorMessage && (
               <p className="text-xs font-bold text-ink mt-1.5 uppercase tracking-wide bg-paper-soft px-3 py-0.5 border border-ink rounded-md">
                 {errorMessage}
@@ -347,7 +399,11 @@ export function BotGame({
                   <span className="font-black text-sm text-ink tabular-nums">
                     #{rec.guessNumber}
                   </span>
-                  <HistoryDigitsDisplay digits={rec.guess} />
+                  <HistoryDigitsDisplay
+                    digits={rec.guess}
+                    highlightedDigit={highlightedDigit}
+                    onDigitClick={(d) => setHighlightedDigit((prev) => (prev === d ? null : d))}
+                  />
                 </div>
                 {/* ALWAYS shows exact numbers: e.g. "1 green, 2 yellow" */}
                 <FeedbackCountsLabel

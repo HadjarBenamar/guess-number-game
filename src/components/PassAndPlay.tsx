@@ -43,7 +43,8 @@ export function PassAndPlay({
   const [p1Guesses, setP1Guesses] = useState<GuessRecord[]>([]);
   const [p2Guesses, setP2Guesses] = useState<GuessRecord[]>([]);
 
-  const [currentGuess, setCurrentGuess] = useState<string>('');
+  const [guessSlots, setGuessSlots] = useState<(string | null)[]>([null, null, null, null]);
+  const [highlightedDigit, setHighlightedDigit] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'p1' | 'p2'>('p1');
 
@@ -141,16 +142,61 @@ export function PassAndPlay({
   const p1Last = p1Guesses.length > 0 ? p1Guesses[0] : null;
   const p2Last = p2Guesses.length > 0 ? p2Guesses[0] : null;
 
+  const currentGuess = guessSlots.every((s) => s !== null && s !== '')
+    ? guessSlots.join('')
+    : guessSlots.filter(Boolean).join('');
+
   const handleAddDigit = (d: string) => {
-    if (stage === 'game-over' || currentGuess.length >= 4) return;
+    if (stage === 'game-over') return;
     setErrorMessage(null);
-    setCurrentGuess((prev) => prev + d);
+    setGuessSlots((prev) => {
+      if (prev.includes(d)) return prev;
+      const next = [...prev];
+      const emptyIdx = next.findIndex((s) => !s);
+      if (emptyIdx !== -1) {
+        next[emptyIdx] = d;
+      }
+      return next;
+    });
   };
 
   const handleDeleteDigit = () => {
-    if (stage === 'game-over' || currentGuess.length === 0) return;
+    if (stage === 'game-over') return;
     setErrorMessage(null);
-    setCurrentGuess((prev) => prev.slice(0, -1));
+    setGuessSlots((prev) => {
+      const next = [...prev];
+      for (let i = 3; i >= 0; i--) {
+        if (next[i]) {
+          next[i] = null;
+          break;
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSlotDrop = (digit: string, slotIndex: number) => {
+    if (stage === 'game-over') return;
+    setErrorMessage(null);
+    setGuessSlots((prev) => {
+      const next = [...prev];
+      const existingIdx = next.indexOf(digit);
+      if (existingIdx !== -1) {
+        next[existingIdx] = next[slotIndex];
+      }
+      next[slotIndex] = digit;
+      return next;
+    });
+  };
+
+  const handleSlotClick = (slotIndex: number) => {
+    if (stage === 'game-over') return;
+    setErrorMessage(null);
+    setGuessSlots((prev) => {
+      const next = [...prev];
+      next[slotIndex] = null;
+      return next;
+    });
   };
 
   const handleGuess = () => {
@@ -179,7 +225,7 @@ export function PassAndPlay({
       setP2Guesses(updatedP2);
     }
 
-    setCurrentGuess('');
+    setGuessSlots([null, null, null, null]);
     setErrorMessage(null);
 
     // Win condition check (First to 4 greens wins)
@@ -211,7 +257,8 @@ export function PassAndPlay({
   const handleRematch = () => {
     setP1Guesses([]);
     setP2Guesses([]);
-    setCurrentGuess('');
+    setGuessSlots([null, null, null, null]);
+    setHighlightedDigit(null);
     setGameOutcome(null);
     setStage('p1-secret');
   };
@@ -271,7 +318,11 @@ export function PassAndPlay({
 
       {/* Current Guess Display */}
       <div className="my-1 flex flex-col items-center">
-        <CurrentGuessDisplay guess={currentGuess} />
+        <CurrentGuessDisplay
+          slots={guessSlots}
+          onSlotDrop={handleSlotDrop}
+          onSlotClick={handleSlotClick}
+        />
         {errorMessage && (
           <p className="text-xs font-bold text-ink mt-1.5 uppercase tracking-wide bg-paper-soft px-3 py-0.5 border border-ink rounded-md">
             {errorMessage}
@@ -334,7 +385,11 @@ export function PassAndPlay({
                   <span className="font-black text-sm text-ink tabular-nums">
                     #{rec.guessNumber}
                   </span>
-                  <HistoryDigitsDisplay digits={rec.guess} />
+                  <HistoryDigitsDisplay
+                    digits={rec.guess}
+                    highlightedDigit={highlightedDigit}
+                    onDigitClick={(d) => setHighlightedDigit((prev) => (prev === d ? null : d))}
+                  />
                 </div>
                 <FeedbackCountsLabel
                   greenCount={rec.greenCount}

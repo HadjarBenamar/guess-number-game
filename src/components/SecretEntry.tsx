@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { DigitPad } from './DigitPad';
+import { CurrentGuessDisplay } from './FeedbackRow';
 import { validateGuess } from '../utils/gameLogic';
 
 interface SecretEntryProps {
@@ -17,20 +18,61 @@ export function SecretEntry({
   onConfirm,
   onCancel,
 }: SecretEntryProps): React.JSX.Element {
-  const [secret, setSecret] = useState<string>('');
+  const [secretSlots, setSecretSlots] = useState<(string | null)[]>([null, null, null, null]);
   const [isMasked, setIsMasked] = useState<boolean>(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const secret = secretSlots.every((s) => s !== null && s !== '')
+    ? secretSlots.join('')
+    : secretSlots.filter(Boolean).join('');
+
   const handleAddDigit = (digit: string) => {
-    if (secret.length >= 4) return;
     setErrorMessage(null);
-    setSecret((prev) => prev + digit);
+    setSecretSlots((prev) => {
+      if (prev.includes(digit)) return prev;
+      const next = [...prev];
+      const emptyIdx = next.findIndex((s) => !s);
+      if (emptyIdx !== -1) {
+        next[emptyIdx] = digit;
+      }
+      return next;
+    });
   };
 
   const handleDeleteDigit = () => {
-    if (secret.length === 0) return;
     setErrorMessage(null);
-    setSecret((prev) => prev.slice(0, -1));
+    setSecretSlots((prev) => {
+      const next = [...prev];
+      for (let i = 3; i >= 0; i--) {
+        if (next[i]) {
+          next[i] = null;
+          break;
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSlotDrop = (digit: string, slotIndex: number) => {
+    setErrorMessage(null);
+    setSecretSlots((prev) => {
+      const next = [...prev];
+      const existingIdx = next.indexOf(digit);
+      if (existingIdx !== -1) {
+        next[existingIdx] = next[slotIndex];
+      }
+      next[slotIndex] = digit;
+      return next;
+    });
+  };
+
+  const handleSlotClick = (slotIndex: number) => {
+    setErrorMessage(null);
+    setSecretSlots((prev) => {
+      const next = [...prev];
+      next[slotIndex] = null;
+      return next;
+    });
   };
 
   const handleConfirm = () => {
@@ -42,17 +84,10 @@ export function SecretEntry({
     onConfirm(secret);
   };
 
-  const cells: (string | null)[] = [
-    secret[0] || null,
-    secret[1] || null,
-    secret[2] || null,
-    secret[3] || null,
-  ];
-
   return (
     <div className="w-full flex flex-col justify-between min-h-full p-4 sm:p-5 bg-paper">
       {/* Header */}
-      <div className="w-full flex items-center justify-between pb-3 border-b-2 border-ink">
+      <div className="w-full flex items-center justify-between pb-2 border-b-2 border-ink">
         {onCancel ? (
           <button
             type="button"
@@ -78,7 +113,7 @@ export function SecretEntry({
       </div>
 
       {/* Title & Instructions */}
-      <div className="text-center my-4">
+      <div className="text-center my-3">
         <h2 className="text-xl font-black uppercase text-ink tracking-tight">
           {title}
         </h2>
@@ -87,25 +122,14 @@ export function SecretEntry({
         </p>
       </div>
 
-      {/* 4 Secret Digit Cells */}
+      {/* 4 Secret Digit Cells (Supports Drag & Drop) */}
       <div className="flex flex-col items-center my-1.5">
-        <div className="flex items-center justify-center gap-2 sm:gap-2.5">
-          {cells.map((digit, idx) => {
-            const isFilled = digit !== null;
-            return (
-              <div
-                key={idx}
-                className={`w-10 h-11 sm:w-12 sm:h-13 rounded-lg flex items-center justify-center bg-paper tabular-nums transition-all ${
-                  isFilled
-                    ? 'border-2 border-ink text-ink font-black text-xl sm:text-2xl shadow-hard-2'
-                    : 'border-2 border-dashed border-ink/40 text-ink-soft'
-                }`}
-              >
-                {isFilled ? (isMasked ? '•' : digit) : ''}
-              </div>
-            );
-          })}
-        </div>
+        <CurrentGuessDisplay
+          slots={secretSlots}
+          onSlotDrop={handleSlotDrop}
+          onSlotClick={handleSlotClick}
+          isMasked={isMasked}
+        />
 
         {errorMessage && (
           <p className="text-xs font-bold text-ink mt-2 uppercase tracking-wide bg-paper-soft px-3 py-0.5 border border-ink rounded-md">

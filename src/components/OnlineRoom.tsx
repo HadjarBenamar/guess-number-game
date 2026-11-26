@@ -9,6 +9,7 @@ import {
   submitSecretToFirebase,
   submitGuessToFirebase,
   leaveRoomInFirebase,
+  requestRematchInFirebase,
   subscribeToRoom,
   RoomData,
 } from '../services/firebase';
@@ -54,12 +55,68 @@ export function OnlineRoom({
 
   const [myRole, setMyRole] = useState<'creator' | 'opponent'>('creator');
   const [roomData, setRoomData] = useState<RoomData | null>(null);
-  const [currentGuess, setCurrentGuess] = useState<string>('');
+  const [guessSlots, setGuessSlots] = useState<(string | null)[]>([null, null, null, null]);
+  const [highlightedDigit, setHighlightedDigit] = useState<string | null>(null);
+  const [isRematchLoading, setIsRematchLoading] = useState<boolean>(false);
   const [activeHistoryTab, setActiveHistoryTab] = useState<'yours' | 'opponent'>('yours');
   const [hasAwardedXp, setHasAwardedXp] = useState<boolean>(false);
 
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const playerId = getMyPlayerId();
+
+  // Form current guess string from slots
+  const currentGuess = guessSlots.every((s) => s !== null && s !== '')
+    ? guessSlots.join('')
+    : guessSlots.filter(Boolean).join('');
+
+  const handleAddDigit = (digit: string) => {
+    if (!isMyTurn || roomData?.status !== 'playing') return;
+    setGuessSlots((prev) => {
+      if (prev.includes(digit)) return prev;
+      const next = [...prev];
+      const emptyIdx = next.findIndex((s) => !s);
+      if (emptyIdx !== -1) {
+        next[emptyIdx] = digit;
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteDigit = () => {
+    if (!isMyTurn || roomData?.status !== 'playing') return;
+    setGuessSlots((prev) => {
+      const next = [...prev];
+      for (let i = 3; i >= 0; i--) {
+        if (next[i]) {
+          next[i] = null;
+          break;
+        }
+      }
+      return next;
+    });
+  };
+
+  const handleSlotDrop = (digit: string, slotIndex: number) => {
+    if (!isMyTurn || roomData?.status !== 'playing') return;
+    setGuessSlots((prev) => {
+      const next = [...prev];
+      const existingIdx = next.indexOf(digit);
+      if (existingIdx !== -1) {
+        next[existingIdx] = next[slotIndex];
+      }
+      next[slotIndex] = digit;
+      return next;
+    });
+  };
+
+  const handleSlotClick = (slotIndex: number) => {
+    if (!isMyTurn || roomData?.status !== 'playing') return;
+    setGuessSlots((prev) => {
+      const next = [...prev];
+      next[slotIndex] = null;
+      return next;
+    });
+  };
 
   // Cleanup room subscription on unmount
   useEffect(() => {
@@ -87,6 +144,15 @@ export function OnlineRoom({
     // Handle opponent left or forfeit
     if (roomData.status === 'abandoned' && roomData.leftPlayerId !== playerId) {
       setView('opponent-left');
+      return;
+    }
+
+    // Rematch agreed by both players -> reset round state in same room
+    if (roomData.status === 'secret_entry' && view !== 'secret-entry' && view !== 'waiting-secrets') {
+      setGuessSlots([null, null, null, null]);
+      setHighlightedDigit(null);
+      setHasAwardedXp(false);
+      setView('secret-entry');
       return;
     }
 
@@ -136,11 +202,11 @@ export function OnlineRoom({
     setView('lobby');
   };
 
-  // Joiner submits room code
+  // Joiner submits room code (4 characters)
   const handleJoin = async () => {
     const cleaned = joinInput.trim().toUpperCase();
-    if (cleaned.length !== 6) {
-      setJoinError('Room not found — check the code and try again.');
+    if (cleaned.length !== 4) {
+      setJoinError('Room code must be 4 characters.');
       return;
     }
 
@@ -157,6 +223,16 @@ export function OnlineRoom({
     setHasAwardedXp(false);
     startListening(cleaned);
     setView('lobby');
+  };
+
+  const handleRematchInSameRoom = async () => {
+    if (!roomCode || isRematchLoading) return;
+    setIsRematchLoading(true);
+    try {
+      await requestRematchInFirebase(roomCode, myRole);
+    } finally {
+      setIsRematchLoading(false);
+    }
   };
 
   const handleCopyCode = async () => {
@@ -219,7 +295,7 @@ export function OnlineRoom({
 
     const isWin = isWinningGuess(feedback);
     const updated = [newRecord, ...myExistingGuesses];
-    setCurrentGuess('');
+    setGuessSlots([null, null, null, null]);
     await submitGuessToFirebase(roomCode, myRole, updated, isWin);
   };
 
@@ -366,7 +442,7 @@ export function OnlineRoom({
                 Host a Duel
               </h2>
               <p className="text-xs font-semibold text-ink-soft max-w-[280px]">
-                Create a 6-character room code. A real friend must join before the lobby opens.
+                Create a 4-character room code. A real friend must join before the lobby opens.
               </p>
               <button
                 type="button"
@@ -387,13 +463,13 @@ export function OnlineRoom({
               <div className="w-full max-w-xs flex flex-col gap-2">
                 <input
                   type="text"
-                  maxLength={6}
+                  maxLength={4}
                   value={joinInput}
                   onChange={(e) => {
                     setJoinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
                     setJoinError(null);
                   }}
-                  placeholder="CODE e.g. K7Q2XA"
+                  placeholder="CODE e.g. K7Q2"
                   className="w-full py-3 px-4 border-2 border-ink rounded-input text-center text-xl font-black tracking-widest text-ink outline-none focus:shadow-hard-2 bg-paper uppercase"
                 />
                 {joinError && (
@@ -402,7 +478,7 @@ export function OnlineRoom({
                   </p>
                 )}
                 <p className="text-xs font-medium text-ink-soft">
-                  Enter the 6-character code your friend sent you.
+                  Enter the 4-character code your friend sent you.
                 </p>
               </div>
               <button
@@ -416,7 +492,7 @@ export function OnlineRoom({
           )}
 
           <div className="text-center text-[11px] font-semibold text-ink-soft py-2">
-            Realtime Firebase Sync · 6-Character Room Codes
+            Realtime Firebase Sync · 4-Character Room Codes
           </div>
         </div>
       )}
@@ -582,9 +658,13 @@ export function OnlineRoom({
             First to 4 greens wins · Unlimited guesses
           </div>
 
-          {/* Current Guess Display */}
+          {/* Current Guess Display (Supports drag & drop onto individual slots) */}
           <div className="my-1 flex flex-col items-center">
-            <CurrentGuessDisplay guess={currentGuess} />
+            <CurrentGuessDisplay
+              slots={guessSlots}
+              onSlotDrop={handleSlotDrop}
+              onSlotClick={handleSlotClick}
+            />
             {!isMyTurn && (
               <p className="text-xs font-bold text-ink-soft mt-1 uppercase tracking-wide">
                 Waiting for opponent to guess…
@@ -596,8 +676,8 @@ export function OnlineRoom({
           <div className="w-full my-0.5">
             <DigitPad
               currentGuess={currentGuess}
-              onAddDigit={(d) => currentGuess.length < 4 && setCurrentGuess((p) => p + d)}
-              onDeleteDigit={() => setCurrentGuess((p) => p.slice(0, -1))}
+              onAddDigit={handleAddDigit}
+              onDeleteDigit={handleDeleteDigit}
               onGuess={handleMyGuess}
               disabled={!isMyTurn || roomData?.status !== 'playing'}
             />
@@ -647,7 +727,11 @@ export function OnlineRoom({
                       <span className="font-black text-sm text-ink tabular-nums">
                         #{rec.guessNumber}
                       </span>
-                      <HistoryDigitsDisplay digits={rec.guess} />
+                      <HistoryDigitsDisplay
+                        digits={rec.guess}
+                        highlightedDigit={highlightedDigit}
+                        onDigitClick={(d) => setHighlightedDigit((prev) => (prev === d ? null : d))}
+                      />
                     </div>
                     <FeedbackCountsLabel
                       greenCount={rec.greenCount}
@@ -731,19 +815,56 @@ export function OnlineRoom({
             </div>
 
             <div className="w-full mt-4 flex flex-col gap-2.5">
+              {/* Rematch in SAME room with SAME opponent */}
+              {(() => {
+                const myRematch = Boolean(roomData.rematch?.[myRole]);
+                const otherRole = myRole === 'creator' ? 'opponent' : 'creator';
+                const otherRematch = Boolean(roomData.rematch?.[otherRole]);
+
+                if (myRematch && !otherRematch) {
+                  return (
+                    <button
+                      type="button"
+                      disabled
+                      className="w-full py-3 rounded-full bg-paper text-ink-soft border-2 border-ink-soft font-bold text-xs uppercase tracking-wider cursor-not-allowed opacity-90 flex items-center justify-center gap-2"
+                    >
+                      <span className="w-2 h-2 rounded-full bg-ink animate-ping" />
+                      <span>Waiting for Opponent to Rematch...</span>
+                    </button>
+                  );
+                }
+
+                if (otherRematch && !myRematch) {
+                  return (
+                    <button
+                      type="button"
+                      disabled={isRematchLoading}
+                      onClick={handleRematchInSameRoom}
+                      className="w-full py-3 rounded-full bg-ink text-paper border-2 border-ink font-black text-sm uppercase tracking-wider shadow-hard-4 btn-press cursor-pointer animate-pulse"
+                    >
+                      ACCEPT REMATCH!
+                    </button>
+                  );
+                }
+
+                return (
+                  <button
+                    type="button"
+                    disabled={isRematchLoading}
+                    onClick={handleRematchInSameRoom}
+                    className="w-full py-3 rounded-full bg-ink text-paper border-2 border-ink font-black text-sm uppercase tracking-wider shadow-hard-3 btn-press cursor-pointer"
+                  >
+                    REMATCH
+                  </button>
+                );
+              })()}
+
               <button
                 type="button"
-                onClick={handleStartCreate}
-                className="w-full py-3 rounded-full bg-ink text-paper border-2 border-ink font-black text-sm uppercase tracking-wider shadow-hard-3 btn-press cursor-pointer"
-              >
-                New Online Room
-              </button>
-              <button
-                type="button"
-                onClick={onBackToHome}
+                onClick={handleLeaveMatch}
                 className="w-full py-3 rounded-full bg-paper text-ink border-2 border-ink font-bold text-sm uppercase tracking-wider shadow-hard-2 btn-press cursor-pointer hover:bg-paper-soft"
               >
-                Back to Home
+                Exit to Home
               </button>
             </div>
           </div>
