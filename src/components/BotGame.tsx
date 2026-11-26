@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { UserProfile, GuessRecord, ActiveBotGame } from '../types';
+import { UserProfile, GuessRecord, ActiveBotGame, ThemeMode } from '../types';
 import {
   generateSecret,
   obfuscateSecret,
@@ -10,16 +10,20 @@ import {
 } from '../utils/gameLogic';
 import { CurrentGuessDisplay, HistoryDigitsDisplay, FeedbackCountsLabel } from './FeedbackRow';
 import { DigitPad } from './DigitPad';
-import { SparkleIcon } from './icons/Icons';
+import { SparkleIcon, SunIcon, MoonIcon } from './icons/Icons';
 
 interface BotGameProps {
   profile: UserProfile;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
   onUpdateProfile: (updated: UserProfile) => void;
   onBackToHome: () => void;
 }
 
 export function BotGame({
   profile,
+  theme = 'light',
+  onToggleTheme,
   onUpdateProfile,
   onBackToHome,
 }: BotGameProps): React.JSX.Element {
@@ -164,13 +168,13 @@ export function BotGame({
   };
 
   return (
-    <div className="w-full flex flex-col justify-between min-h-screen sm:min-h-[844px] p-4 sm:p-5 relative bg-paper">
+    <div className="w-full flex flex-col justify-between min-h-screen sm:min-h-[844px] p-3 sm:p-5 relative bg-paper">
       {/* Top Bar */}
-      <header className="w-full flex items-center justify-between pb-3 border-b-2 border-ink">
+      <header className="w-full flex items-center justify-between pb-2 border-b-2 border-ink">
         <button
           type="button"
           onClick={handleBack}
-          className="py-1 px-3 rounded-full border-2 border-ink font-bold text-xs uppercase btn-press hover:bg-paper-soft"
+          className="py-1 px-2.5 rounded-full border-2 border-ink font-bold text-xs uppercase btn-press hover:bg-paper-soft"
           title="Back to home"
         >
           ← Home
@@ -180,30 +184,48 @@ export function BotGame({
           VS BOT
         </span>
 
-        {!activeGame.isGameOver ? (
-          <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          {!activeGame.isGameOver ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowGiveUpConfirm(true)}
+                className="text-[11px] font-bold text-ink underline uppercase hover:text-black cursor-pointer mr-1"
+              >
+                Give Up
+              </button>
+              <span className="text-xs font-bold text-ink-soft tabular-nums">
+                {guessesLeft} / 10 left
+              </span>
+            </>
+          ) : (
+            <span className="text-xs font-black uppercase text-ink">
+              Round Ended
+            </span>
+          )}
+
+          {onToggleTheme && (
             <button
               type="button"
-              onClick={() => setShowGiveUpConfirm(true)}
-              className="text-[11px] font-bold text-ink underline uppercase hover:text-black cursor-pointer"
+              onClick={onToggleTheme}
+              className="w-7 h-7 rounded-full border-2 border-ink bg-paper text-ink flex items-center justify-center btn-press hover:bg-paper-soft cursor-pointer transition-colors ml-1"
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label="Toggle theme"
             >
-              Give Up
+              {theme === 'dark' ? (
+                <SunIcon className="w-3.5 h-3.5 text-ink" />
+              ) : (
+                <MoonIcon className="w-3.5 h-3.5 text-ink" />
+              )}
             </button>
-            <span className="text-xs font-bold text-ink-soft tabular-nums">
-              {guessesLeft} / 10 left
-            </span>
-          </div>
-        ) : (
-          <span className="text-xs font-black uppercase text-ink">
-            Round Ended
-          </span>
-        )}
+          )}
+        </div>
       </header>
 
       {/* Secret Status Line or End-of-Round Review Banner */}
       {!activeGame.isGameOver ? (
-        <div className="text-center py-1.5 px-1">
-          <p className="text-xs font-semibold text-ink-soft">
+        <div className="text-center py-1 px-1">
+          <p className="text-[11px] sm:text-xs font-semibold text-ink-soft">
             Bot picked a secret. 4 different digits.
           </p>
         </div>
@@ -258,24 +280,24 @@ export function BotGame({
       {!activeGame.isGameOver ? (
         <>
           {/* Current Guess Display */}
-          <div className="my-1 flex flex-col items-center">
+          <div className="my-0.5 flex flex-col items-center">
             <CurrentGuessDisplay guess={currentGuess} />
             {errorMessage && (
-              <p className="text-xs font-bold text-ink mt-2 uppercase tracking-wide bg-paper-soft px-3 py-1 border border-ink rounded-md">
+              <p className="text-xs font-bold text-ink mt-1.5 uppercase tracking-wide bg-paper-soft px-3 py-0.5 border border-ink rounded-md">
                 {errorMessage}
               </p>
             )}
           </div>
 
           {/* Guesses-Left 10 Dots (Bot Only) */}
-          <div className="flex flex-col items-center gap-1.5 py-1">
-            <div className="flex items-center gap-1.5">
+          <div className="flex flex-col items-center gap-1 py-0.5">
+            <div className="flex items-center gap-1">
               {Array.from({ length: 10 }).map((_, idx) => {
                 const isUsed = idx < guessesCount;
                 return (
                   <div
                     key={idx}
-                    className={`w-2.5 h-2.5 rounded-full border border-ink transition-all ${
+                    className={`w-2 h-2 rounded-full border border-ink transition-all ${
                       isUsed ? 'bg-ink' : 'bg-paper'
                     }`}
                   />
@@ -285,7 +307,7 @@ export function BotGame({
           </div>
 
           {/* Digit Pad */}
-          <div className="w-full my-1">
+          <div className="w-full my-0.5">
             <DigitPad
               currentGuess={currentGuess}
               onAddDigit={handleAddDigit}
@@ -298,8 +320,8 @@ export function BotGame({
       ) : null}
 
       {/* GUESSES HISTORY list: Shows ONLY current round guesses for review */}
-      <div className="w-full mt-2 pt-3 border-t-2 border-ink flex-1 flex flex-col">
-        <div className="flex items-center justify-between mb-2 px-1">
+      <div className="w-full mt-1.5 pt-2 border-t-2 border-ink flex-1 flex flex-col min-h-0">
+        <div className="flex items-center justify-between mb-1.5 px-0.5">
           <span className="text-xs font-black uppercase tracking-wider text-ink">
             {activeGame.isGameOver ? 'Review Round Guesses' : 'Guesses History'} ({guessesCount})
           </span>
@@ -308,9 +330,9 @@ export function BotGame({
           </span>
         </div>
 
-        <div className="flex-1 overflow-y-auto max-h-56 flex flex-col gap-2.5 pr-1">
+        <div className="flex-1 overflow-y-auto max-h-[280px] sm:max-h-[340px] flex flex-col gap-1.5 sm:gap-2 pr-1">
           {activeGame.guesses.length === 0 ? (
-            <div className="my-auto text-center py-6 border-2 border-dashed border-ink/40 rounded-card p-4">
+            <div className="my-auto text-center py-5 border-2 border-dashed border-ink/40 rounded-card p-3">
               <p className="text-xs font-semibold text-ink-soft">
                 No guesses yet — your first guess goes here.
               </p>
@@ -319,7 +341,7 @@ export function BotGame({
             activeGame.guesses.map((rec) => (
               <div
                 key={rec.guessNumber}
-                className="w-full bg-paper border-2 border-ink rounded-card p-2.5 shadow-hard-2 flex items-center justify-between"
+                className="w-full bg-paper border-2 border-ink rounded-lg sm:rounded-card p-1.5 sm:p-2 shadow-hard-2 flex items-center justify-between"
               >
                 <div className="flex items-center gap-2">
                   <span className="font-black text-sm text-ink tabular-nums">

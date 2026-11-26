@@ -30,9 +30,9 @@ export function DigitPad({
   const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
   return (
-    <div className="w-full flex flex-col gap-3">
+    <div className="w-full flex flex-col gap-1.5">
       {/* 3x3 Keys for 1-9 */}
-      <div className="grid grid-cols-3 gap-2.5">
+      <div className="grid grid-cols-3 gap-1.5">
         {keys.map((d) => {
           const isUsed = usedDigits.has(d);
           const isKeyDisabled = disabled || isUsed || currentGuess.length >= 4;
@@ -43,7 +43,7 @@ export function DigitPad({
               type="button"
               disabled={isKeyDisabled}
               onClick={() => handleKeyClick(d)}
-              className={`min-h-[56px] rounded-input text-2xl font-black tabular-nums transition-all flex items-center justify-center ${
+              className={`h-10 sm:h-11 min-h-[40px] sm:min-h-[44px] rounded-lg text-lg sm:text-xl font-black tabular-nums transition-all flex items-center justify-center ${
                 isUsed
                   ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 line-through cursor-not-allowed'
                   : disabled
@@ -57,14 +57,14 @@ export function DigitPad({
         })}
       </div>
 
-      {/* Bottom Row: Backspace, 0, (Clear/Spacer) */}
-      <div className="grid grid-cols-3 gap-2.5">
+      {/* Bottom Row: Backspace, 0, CLR */}
+      <div className="grid grid-cols-3 gap-1.5">
         {/* Backspace */}
         <button
           type="button"
           disabled={disabled || currentGuess.length === 0}
           onClick={onDeleteDigit}
-          className={`min-h-[56px] rounded-input text-lg font-black transition-all flex items-center justify-center ${
+          className={`h-10 sm:h-11 min-h-[40px] sm:min-h-[44px] rounded-lg text-base font-black transition-all flex items-center justify-center ${
             disabled || currentGuess.length === 0
               ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 cursor-not-allowed'
               : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer'
@@ -85,7 +85,7 @@ export function DigitPad({
               type="button"
               disabled={isKeyDisabled}
               onClick={() => handleKeyClick('0')}
-              className={`min-h-[56px] rounded-input text-2xl font-black tabular-nums transition-all flex items-center justify-center ${
+              className={`h-10 sm:h-11 min-h-[40px] sm:min-h-[44px] rounded-lg text-lg sm:text-xl font-black tabular-nums transition-all flex items-center justify-center ${
                 isUsed
                   ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 line-through cursor-not-allowed'
                   : disabled
@@ -107,7 +107,7 @@ export function DigitPad({
               for (let i = 0; i < 4; i++) onDeleteDigit();
             }
           }}
-          className={`min-h-[56px] rounded-input text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center ${
+          className={`h-10 sm:h-11 min-h-[40px] sm:min-h-[44px] rounded-lg text-[11px] font-black uppercase tracking-wider transition-all flex items-center justify-center ${
             disabled || currentGuess.length === 0
               ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 cursor-not-allowed'
               : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer'
@@ -118,13 +118,13 @@ export function DigitPad({
         </button>
       </div>
 
-      {/* Full Width Action Button */}
-      <div className="w-full mt-1">
+      {/* Full Width Action Button (smaller, tighter) */}
+      <div className="w-full mt-0.5">
         {canGuess ? (
           <button
             type="button"
             onClick={onGuess}
-            className="w-full py-4 rounded-full bg-ink text-paper border-2 border-ink font-black text-lg uppercase tracking-wider shadow-hard-4 btn-press cursor-pointer hover:bg-black transition-all"
+            className="w-full py-2.5 sm:py-3 rounded-full bg-ink text-paper border-2 border-ink font-black text-xs sm:text-sm uppercase tracking-wider shadow-hard-3 btn-press cursor-pointer hover:opacity-90 transition-all"
           >
             {submitLabel}
           </button>
@@ -132,7 +132,7 @@ export function DigitPad({
           <button
             type="button"
             disabled
-            className="w-full py-4 rounded-full bg-paper text-ink-soft border-2 border-ink-soft font-bold text-lg uppercase tracking-wider cursor-not-allowed opacity-80"
+            className="w-full py-2.5 sm:py-3 rounded-full bg-paper text-ink-soft border-2 border-ink-soft font-bold text-xs sm:text-sm uppercase tracking-wider cursor-not-allowed opacity-80"
           >
             {submitLabel}
           </button>

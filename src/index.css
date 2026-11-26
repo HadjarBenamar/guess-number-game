@@ -3,14 +3,35 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --color-paper: 255 255 255;
+    --color-paper-soft: 250 250 247;
+    --color-ink: 17 17 17;
+    --color-ink-soft: 85 85 85;
+    --color-border: 17 17 17;
+    --color-border-soft: 85 85 85;
+    --color-shadow: #111111;
+  }
+
+  .dark {
+    /* Dark mode colours: background #171016, cards #221A20, text white, muted text #B0ABA6, borders white/light grey */
+    --color-paper: 34 26 32;       /* cards #221A20 */
+    --color-paper-soft: 23 16 22;  /* background #171016 */
+    --color-ink: 255 255 255;      /* text white */
+    --color-ink-soft: 176 171 166; /* muted text #B0ABA6 */
+    --color-border: 168 158 166;   /* borders white/light grey #A89EA6 */
+    --color-border-soft: 105 96 103;
+    --color-shadow: #000000;
+  }
+
   * {
     box-sizing: border-box;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    background-color: #FAFAF7;
-    color: #111111;
+    background-color: rgb(var(--color-paper-soft));
+    color: rgb(var(--color-ink));
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   }
 }
@@ -22,5 +43,5 @@
 /* Hard button active states */
 .btn-press:active {
   transform: translate(2px, 2px);
-  box-shadow: 2px 2px 0 #111111 !important;
+  box-shadow: 2px 2px 0 var(--color-shadow) !important;
 }

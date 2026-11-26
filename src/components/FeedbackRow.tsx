@@ -5,18 +5,19 @@ interface HistoryDigitsDisplayProps {
 }
 
 /**
- * In history rows: Show only the guess digits in black on white.
+ * In history rows: Show only the guess digits in black on white (or dark on light in light mode;
+ * in dark mode: white digits on card background).
  * Remove ALL per-digit green/red colouring, remove ✓/✗ on individual digits.
  */
 export function HistoryDigitsDisplay({ digits }: HistoryDigitsDisplayProps): React.JSX.Element {
   const cells = (digits || '').split('');
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-1 sm:gap-1.5">
       {cells.map((d, idx) => (
         <div
           key={idx}
-          className="w-8 h-9 rounded-md border-2 border-ink bg-paper text-ink flex items-center justify-center font-black text-base tabular-nums shadow-sm"
+          className="w-7 h-7 sm:w-8 sm:h-8 rounded border-2 border-ink bg-paper text-ink flex items-center justify-center font-black text-sm sm:text-base tabular-nums shadow-sm"
         >
           {d}
         </div>
@@ -35,7 +36,7 @@ interface FeedbackCountsLabelProps {
  * ALWAYS shows the numbers, e.g. "1 green, 2 yellow" — never just "green, yellow".
  * Green #16A34A used ONLY for green count label text.
  * Yellow #EAB308 used ONLY for yellow count label text.
- * Digits themselves stay black on white.
+ * Digits themselves stay neutral.
  */
 export function FeedbackCountsLabel({
   greenCount,
@@ -45,7 +46,7 @@ export function FeedbackCountsLabel({
   const y = typeof yellowCount === 'number' && !isNaN(yellowCount) ? yellowCount : 0;
 
   return (
-    <span className="font-black text-xs tabular-nums tracking-wide inline-flex items-center gap-1">
+    <span className="font-black text-xs sm:text-sm tabular-nums tracking-wide inline-flex items-center gap-1">
       <span className="text-feedback-green">{g} green</span>
       <span className="text-ink-soft">,</span>
       <span className="text-feedback-yellow">{y} yellow</span>
@@ -66,16 +67,16 @@ export function CurrentGuessDisplay({ guess }: CurrentGuessDisplayProps): React.
   ];
 
   return (
-    <div className="flex items-center justify-center gap-3">
+    <div className="flex items-center justify-center gap-2 sm:gap-2.5">
       {cells.map((digit, idx) => {
         const isFilled = digit !== null;
         return (
           <div
             key={idx}
-            className={`w-14 h-16 rounded-cell flex items-center justify-center bg-paper tabular-nums transition-all ${
+            className={`w-10 h-11 sm:w-12 sm:h-13 rounded-lg flex items-center justify-center bg-paper tabular-nums transition-all ${
               isFilled
-                ? 'border-2 border-ink text-ink font-black text-2xl shadow-hard-2'
-                : 'border-2 border-dashed border-ink text-ink-soft'
+                ? 'border-2 border-ink text-ink font-black text-xl sm:text-2xl shadow-hard-2'
+                : 'border-2 border-dashed border-ink/40 text-ink-soft'
             }`}
           >
             {isFilled ? digit : ''}

@@ -2,6 +2,8 @@ export type GameMode = 'bot' | 'online' | 'pass-and-play';
 
 export type AppScreen = 'home' | 'bot-game' | 'online-room' | 'pass-and-play' | 'profile';
 
+export type ThemeMode = 'light' | 'dark';
+
 export interface LevelTier {
   level: number;
   title: string;

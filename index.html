@@ -9,6 +9,16 @@
     <link rel="apple-touch-icon" href="/cat-mascot.jpg" />
     <link rel="manifest" href="/manifest.json" />
     <title>Guess The Number</title>
+    <script>
+      (function() {
+        try {
+          var saved = localStorage.getItem('gtn_theme');
+          if (saved === 'dark') {
+            document.documentElement.classList.add('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-paper-soft text-ink min-h-screen antialiased selection:bg-ink selection:text-paper">
     <div id="root"></div>

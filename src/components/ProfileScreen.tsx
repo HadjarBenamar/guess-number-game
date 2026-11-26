@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { UserProfile, AppScreen } from '../types';
+import { UserProfile, AppScreen, ThemeMode } from '../types';
 import { LEVEL_TIERS, getNextTier } from '../utils/levels';
 import { ProfileCard } from './ProfileCard';
-import { SparkleIcon } from './icons/Icons';
+import { SparkleIcon, SunIcon, MoonIcon } from './icons/Icons';
 
 interface ProfileScreenProps {
   profile: UserProfile;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
   onUpdateProfile: (updated: UserProfile) => void;
   onBackToHome: () => void;
   onNavigate: (screen: AppScreen) => void;
@@ -13,6 +15,8 @@ interface ProfileScreenProps {
 
 export function ProfileScreen({
   profile,
+  theme = 'light',
+  onToggleTheme,
   onUpdateProfile,
   onBackToHome,
   onNavigate,
@@ -82,7 +86,23 @@ export function ProfileScreen({
         <h1 className="font-black text-sm uppercase tracking-wider text-ink">
           PROFILE &amp; LEVELS
         </h1>
-        <div className="w-12" />
+        {onToggleTheme ? (
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            className="w-8 h-8 rounded-full border-2 border-ink bg-paper text-ink flex items-center justify-center btn-press hover:bg-paper-soft cursor-pointer transition-colors"
+            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            aria-label="Toggle theme"
+          >
+            {theme === 'dark' ? (
+              <SunIcon className="w-4 h-4 text-ink" />
+            ) : (
+              <MoonIcon className="w-4 h-4 text-ink" />
+            )}
+          </button>
+        ) : (
+          <div className="w-8" />
+        )}
       </header>
 
       <div className="flex-1 overflow-y-auto max-h-[660px] flex flex-col gap-4 py-2 pr-0.5">
@@ -92,6 +112,30 @@ export function ProfileScreen({
           onIncreaseLevel={handleIncreaseLevel}
           onNavigate={onNavigate}
         />
+
+        {/* Appearance / Theme Toggle Card */}
+        {onToggleTheme && (
+          <div className="w-full bg-paper border-2 border-ink rounded-card p-3.5 shadow-hard-2 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-full border-2 border-ink bg-paper-soft flex items-center justify-center text-ink">
+                {theme === 'dark' ? <MoonIcon className="w-4 h-4" /> : <SunIcon className="w-4 h-4" />}
+              </div>
+              <div>
+                <h4 className="text-xs font-black uppercase text-ink tracking-wide">Appearance</h4>
+                <p className="text-[11px] font-semibold text-ink-soft">
+                  {theme === 'dark' ? 'Dark Mode (Active)' : 'Light Mode (Active)'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="py-1.5 px-3.5 rounded-full border-2 border-ink bg-ink text-paper font-black text-xs uppercase tracking-wider shadow-hard-2 btn-press cursor-pointer"
+            >
+              {theme === 'dark' ? 'Light' : 'Dark'}
+            </button>
+          </div>
+        )}
 
         {/* Nickname Row */}
         <div className="w-full bg-paper border-2 border-ink rounded-card p-3 shadow-hard-2 flex flex-col gap-2">

@@ -88,17 +88,17 @@ export function SecretEntry({
       </div>
 
       {/* 4 Secret Digit Cells */}
-      <div className="flex flex-col items-center my-2">
-        <div className="flex items-center justify-center gap-3">
+      <div className="flex flex-col items-center my-1.5">
+        <div className="flex items-center justify-center gap-2 sm:gap-2.5">
           {cells.map((digit, idx) => {
             const isFilled = digit !== null;
             return (
               <div
                 key={idx}
-                className={`w-14 h-16 rounded-cell flex items-center justify-center bg-paper tabular-nums transition-all ${
+                className={`w-10 h-11 sm:w-12 sm:h-13 rounded-lg flex items-center justify-center bg-paper tabular-nums transition-all ${
                   isFilled
-                    ? 'border-2 border-ink text-ink font-black text-2xl shadow-hard-2'
-                    : 'border-2 border-dashed border-ink text-ink-soft'
+                    ? 'border-2 border-ink text-ink font-black text-xl sm:text-2xl shadow-hard-2'
+                    : 'border-2 border-dashed border-ink/40 text-ink-soft'
                 }`}
               >
                 {isFilled ? (isMasked ? '•' : digit) : ''}
@@ -108,14 +108,14 @@ export function SecretEntry({
         </div>
 
         {errorMessage && (
-          <p className="text-xs font-bold text-ink mt-3 uppercase tracking-wide bg-paper-soft px-3 py-1 border border-ink rounded-md">
+          <p className="text-xs font-bold text-ink mt-2 uppercase tracking-wide bg-paper-soft px-3 py-0.5 border border-ink rounded-md">
             {errorMessage}
           </p>
         )}
       </div>
 
       {/* Digit Pad */}
-      <div className="w-full my-3">
+      <div className="w-full my-1.5">
         <DigitPad
           currentGuess={secret}
           onAddDigit={handleAddDigit}

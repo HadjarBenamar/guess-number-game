@@ -1,6 +1,7 @@
-import { UserProfile } from '../types';
+import { UserProfile, ThemeMode } from '../types';
 
 const STORAGE_KEY = 'gtn_user_profile';
+const THEME_KEY = 'gtn_theme';
 
 const DEFAULT_PROFILE: UserProfile = {
   nickname: 'Player',
@@ -48,6 +49,28 @@ export function loadUserProfile(): UserProfile {
 export function saveUserProfile(profile: UserProfile): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // Storage quota or private mode fallback
+  }
+}
+
+/**
+ * Persists theme preference ('light' | 'dark').
+ * Default is light mode.
+ */
+export function loadTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'dark' || saved === 'light') return saved;
+    return 'light';
+  } catch {
+    return 'light';
+  }
+}
+
+export function saveTheme(theme: ThemeMode): void {
+  try {
+    localStorage.setItem(THEME_KEY, theme);
   } catch {
     // Storage quota or private mode fallback
   }

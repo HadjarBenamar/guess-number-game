@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { UserProfile, GuessRecord } from '../types';
+import { UserProfile, GuessRecord, ThemeMode } from '../types';
 import {
   evaluateGuess,
   isWinningGuess,
@@ -7,10 +7,12 @@ import {
 import { CurrentGuessDisplay, HistoryDigitsDisplay, FeedbackCountsLabel } from './FeedbackRow';
 import { DigitPad } from './DigitPad';
 import { SecretEntry } from './SecretEntry';
-import { SparkleIcon } from './icons/Icons';
+import { SparkleIcon, SunIcon, MoonIcon } from './icons/Icons';
 
 interface PassAndPlayProps {
   profile: UserProfile;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
   onUpdateProfile: (updated: UserProfile) => void;
   onBackToHome: () => void;
 }
@@ -25,6 +27,8 @@ type Stage =
 
 export function PassAndPlay({
   profile,
+  theme = 'light',
+  onToggleTheme,
   onUpdateProfile,
   onBackToHome,
 }: PassAndPlayProps): React.JSX.Element {
@@ -215,26 +219,43 @@ export function PassAndPlay({
   const displayedHistory = activeTab === 'p1' ? p1Guesses : p2Guesses;
 
   return (
-    <div className="w-full flex flex-col justify-between min-h-screen sm:min-h-[844px] p-4 sm:p-5 relative bg-paper">
+    <div className="w-full flex flex-col justify-between min-h-screen sm:min-h-[844px] p-3 sm:p-5 relative bg-paper">
       {/* Top Bar: NO tries limit in Duel */}
-      <header className="w-full flex items-center justify-between pb-3 border-b-2 border-ink">
+      <header className="w-full flex items-center justify-between pb-2 border-b-2 border-ink">
         <button
           type="button"
           onClick={onBackToHome}
-          className="py-1 px-3 rounded-full border-2 border-ink font-bold text-xs uppercase btn-press hover:bg-paper-soft"
+          className="py-1 px-2.5 rounded-full border-2 border-ink font-bold text-xs uppercase btn-press hover:bg-paper-soft"
         >
           ← Exit
         </button>
         <span className="font-black text-sm uppercase tracking-wider text-ink">
           PASS-AND-PLAY DUEL
         </span>
-        <div className="py-1 px-2.5 rounded-full bg-ink text-paper text-[11px] font-black uppercase tracking-wider">
-          {currentPlayerName}
+        <div className="flex items-center gap-1.5">
+          <div className="py-1 px-2.5 rounded-full bg-ink text-paper text-[11px] font-black uppercase tracking-wider">
+            {currentPlayerName}
+          </div>
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="w-7 h-7 rounded-full border-2 border-ink bg-paper text-ink flex items-center justify-center btn-press hover:bg-paper-soft cursor-pointer transition-colors"
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? (
+                <SunIcon className="w-3.5 h-3.5 text-ink" />
+              ) : (
+                <MoonIcon className="w-3.5 h-3.5 text-ink" />
+              )}
+            </button>
+          )}
         </div>
       </header>
 
       {/* Progress Summary: No tries counter, first to 4 greens wins */}
-      <div className="text-center py-2 px-1 border-b border-ink/20">
+      <div className="text-center py-1.5 px-1 border-b border-ink/20">
         <div className="flex justify-between items-center text-xs font-bold text-ink tabular-nums">
           <span>
             {p1Name}: <span className="text-feedback-green">{p1Last ? p1Last.greenCount : 0} green</span>, <span className="text-feedback-yellow">{p1Last ? p1Last.yellowCount : 0} yellow</span>
@@ -243,23 +264,23 @@ export function PassAndPlay({
             {p2Name}: <span className="text-feedback-green">{p2Last ? p2Last.greenCount : 0} green</span>, <span className="text-feedback-yellow">{p2Last ? p2Last.yellowCount : 0} yellow</span>
           </span>
         </div>
-        <p className="text-[11px] font-medium text-ink-soft mt-1">
+        <p className="text-[11px] font-medium text-ink-soft mt-0.5">
           First to 4 greens wins · Unlimited guesses
         </p>
       </div>
 
       {/* Current Guess Display */}
-      <div className="my-2 flex flex-col items-center">
+      <div className="my-1 flex flex-col items-center">
         <CurrentGuessDisplay guess={currentGuess} />
         {errorMessage && (
-          <p className="text-xs font-bold text-ink mt-2 uppercase tracking-wide bg-paper-soft px-3 py-1 border border-ink rounded-md">
+          <p className="text-xs font-bold text-ink mt-1.5 uppercase tracking-wide bg-paper-soft px-3 py-0.5 border border-ink rounded-md">
             {errorMessage}
           </p>
         )}
       </div>
 
       {/* Digit Pad */}
-      <div className="w-full my-2">
+      <div className="w-full my-0.5">
         <DigitPad
           currentGuess={currentGuess}
           onAddDigit={handleAddDigit}
@@ -270,12 +291,12 @@ export function PassAndPlay({
       </div>
 
       {/* Dual Histories Area: Tabs for Yours / Opponent */}
-      <div className="w-full mt-2 pt-3 border-t-2 border-ink flex-1 flex flex-col">
-        <div className="flex gap-2 mb-2">
+      <div className="w-full mt-1.5 pt-2 border-t-2 border-ink flex-1 flex flex-col min-h-0">
+        <div className="flex gap-2 mb-1.5">
           <button
             type="button"
             onClick={() => setActiveTab('p1')}
-            className={`flex-1 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
+            className={`flex-1 py-1 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
               activeTab === 'p1'
                 ? 'bg-ink text-paper border-2 border-ink shadow-hard-2'
                 : 'bg-paper text-ink border-2 border-ink hover:bg-paper-soft'
@@ -286,7 +307,7 @@ export function PassAndPlay({
           <button
             type="button"
             onClick={() => setActiveTab('p2')}
-            className={`flex-1 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
+            className={`flex-1 py-1 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
               activeTab === 'p2'
                 ? 'bg-ink text-paper border-2 border-ink shadow-hard-2'
                 : 'bg-paper text-ink border-2 border-ink hover:bg-paper-soft'
@@ -296,9 +317,9 @@ export function PassAndPlay({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto max-h-44 flex flex-col gap-2.5 pr-1">
+        <div className="flex-1 overflow-y-auto max-h-[280px] sm:max-h-[340px] flex flex-col gap-1.5 sm:gap-2 pr-1">
           {displayedHistory.length === 0 ? (
-            <div className="my-auto text-center py-6 border-2 border-dashed border-ink/40 rounded-card p-4">
+            <div className="my-auto text-center py-5 border-2 border-dashed border-ink/40 rounded-card p-3">
               <p className="text-xs font-semibold text-ink-soft">
                 No guesses yet in this history.
               </p>
@@ -307,7 +328,7 @@ export function PassAndPlay({
             displayedHistory.map((rec) => (
               <div
                 key={rec.guessNumber}
-                className="w-full bg-paper border-2 border-ink rounded-card p-2.5 shadow-hard-2 flex items-center justify-between"
+                className="w-full bg-paper border-2 border-ink rounded-lg sm:rounded-card p-1.5 sm:p-2 shadow-hard-2 flex items-center justify-between"
               >
                 <div className="flex items-center gap-2">
                   <span className="font-black text-sm text-ink tabular-nums">

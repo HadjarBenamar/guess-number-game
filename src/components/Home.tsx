@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
-import { GameMode, AppScreen, UserProfile } from '../types';
+import { GameMode, AppScreen, UserProfile, ThemeMode } from '../types';
 import { ProfileCard } from './ProfileCard';
-import { RobotIcon, TwoUsersIcon, PhoneSwapIcon, GridMenuIcon, SparkleIcon } from './icons/Icons';
+import { RobotIcon, TwoUsersIcon, PhoneSwapIcon, GridMenuIcon, SparkleIcon, SunIcon, MoonIcon } from './icons/Icons';
 import { getNextTier } from '../utils/levels';
 
 interface HomeProps {
   profile: UserProfile;
+  theme?: ThemeMode;
+  onToggleTheme?: () => void;
   onUpdateProfile: (updated: UserProfile) => void;
   onStartGame: (mode: GameMode) => void;
   onNavigate: (screen: AppScreen) => void;
@@ -13,6 +15,8 @@ interface HomeProps {
 
 export function Home({
   profile,
+  theme = 'light',
+  onToggleTheme,
   onUpdateProfile,
   onStartGame,
   onNavigate,
@@ -73,15 +77,33 @@ export function Home({
           <p className="text-[11px] font-semibold text-ink-soft tracking-wide uppercase">lv. up ↑</p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('profile')}
-          className="w-9 h-9 rounded-full bg-ink text-paper border-2 border-ink flex items-center justify-center font-black text-sm btn-press"
-          title="Profile"
-          aria-label="Profile initial"
-        >
-          {initialLetter}
-        </button>
+        <div className="flex items-center gap-1.5">
+          {onToggleTheme && (
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="w-9 h-9 rounded-full border-2 border-ink bg-paper text-ink flex items-center justify-center btn-press hover:bg-paper-soft cursor-pointer transition-colors"
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              aria-label="Toggle theme"
+            >
+              {theme === 'dark' ? (
+                <SunIcon className="w-4 h-4 text-ink" />
+              ) : (
+                <MoonIcon className="w-4 h-4 text-ink" />
+              )}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => onNavigate('profile')}
+            className="w-9 h-9 rounded-full bg-ink text-paper border-2 border-ink flex items-center justify-center font-black text-sm btn-press"
+            title="Profile"
+            aria-label="Profile initial"
+          >
+            {initialLetter}
+          </button>
+        </div>
       </header>
 
       {/* Profile Card (Paladin Reference) */}
