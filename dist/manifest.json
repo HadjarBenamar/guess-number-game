@@ -1,0 +1,10 @@
+{
+  "short_name": "GuessNumber",
+  "name": "Guess The Number",
+  "icons": [],
+  "start_url": "/",
+  "background_color": "#FAFAF7",
+  "theme_color": "#111111",
+  "display": "standalone",
+  "orientation": "portrait"
+}

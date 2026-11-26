@@ -1,0 +1,143 @@
+import React from 'react';
+
+interface DigitPadProps {
+  currentGuess: string;
+  onAddDigit: (digit: string) => void;
+  onDeleteDigit: () => void;
+  onGuess: () => void;
+  disabled?: boolean;
+  submitLabel?: string;
+}
+
+export function DigitPad({
+  currentGuess,
+  onAddDigit,
+  onDeleteDigit,
+  onGuess,
+  disabled = false,
+  submitLabel = 'GUESS',
+}: DigitPadProps): React.JSX.Element {
+  const usedDigits = new Set(currentGuess.split(''));
+  const canGuess = !disabled && currentGuess.length === 4;
+
+  const handleKeyClick = (digit: string) => {
+    if (disabled) return;
+    if (usedDigits.has(digit)) return;
+    if (currentGuess.length >= 4) return;
+    onAddDigit(digit);
+  };
+
+  const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
+
+  return (
+    <div className="w-full flex flex-col gap-3">
+      {/* 3x3 Keys for 1-9 */}
+      <div className="grid grid-cols-3 gap-2.5">
+        {keys.map((d) => {
+          const isUsed = usedDigits.has(d);
+          const isKeyDisabled = disabled || isUsed || currentGuess.length >= 4;
+
+          return (
+            <button
+              key={d}
+              type="button"
+              disabled={isKeyDisabled}
+              onClick={() => handleKeyClick(d)}
+              className={`min-h-[56px] rounded-input text-2xl font-black tabular-nums transition-all flex items-center justify-center ${
+                isUsed
+                  ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 line-through cursor-not-allowed'
+                  : disabled
+                  ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 cursor-not-allowed'
+                  : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer'
+              }`}
+            >
+              {d}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Bottom Row: Backspace, 0, (Clear/Spacer) */}
+      <div className="grid grid-cols-3 gap-2.5">
+        {/* Backspace */}
+        <button
+          type="button"
+          disabled={disabled || currentGuess.length === 0}
+          onClick={onDeleteDigit}
+          className={`min-h-[56px] rounded-input text-lg font-black transition-all flex items-center justify-center ${
+            disabled || currentGuess.length === 0
+              ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 cursor-not-allowed'
+              : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer'
+          }`}
+          title="Delete last digit"
+          aria-label="Delete last digit"
+        >
+          ⌫
+        </button>
+
+        {/* Digit 0 */}
+        {(() => {
+          const isUsed = usedDigits.has('0');
+          const isKeyDisabled = disabled || isUsed || currentGuess.length >= 4;
+
+          return (
+            <button
+              type="button"
+              disabled={isKeyDisabled}
+              onClick={() => handleKeyClick('0')}
+              className={`min-h-[56px] rounded-input text-2xl font-black tabular-nums transition-all flex items-center justify-center ${
+                isUsed
+                  ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 line-through cursor-not-allowed'
+                  : disabled
+                  ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 cursor-not-allowed'
+                  : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer'
+              }`}
+            >
+              0
+            </button>
+          );
+        })()}
+
+        {/* Clear All Key */}
+        <button
+          type="button"
+          disabled={disabled || currentGuess.length === 0}
+          onClick={() => {
+            if (!disabled && currentGuess.length > 0) {
+              for (let i = 0; i < 4; i++) onDeleteDigit();
+            }
+          }}
+          className={`min-h-[56px] rounded-input text-xs font-black uppercase tracking-wider transition-all flex items-center justify-center ${
+            disabled || currentGuess.length === 0
+              ? 'bg-paper text-ink-soft/40 border-2 border-ink-soft/30 cursor-not-allowed'
+              : 'bg-paper text-ink border-2 border-ink shadow-hard-2 btn-press hover:bg-paper-soft cursor-pointer'
+          }`}
+          title="Clear input"
+        >
+          CLR
+        </button>
+      </div>
+
+      {/* Full Width Action Button */}
+      <div className="w-full mt-1">
+        {canGuess ? (
+          <button
+            type="button"
+            onClick={onGuess}
+            className="w-full py-4 rounded-full bg-ink text-paper border-2 border-ink font-black text-lg uppercase tracking-wider shadow-hard-4 btn-press cursor-pointer hover:bg-black transition-all"
+          >
+            {submitLabel}
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled
+            className="w-full py-4 rounded-full bg-paper text-ink-soft border-2 border-ink-soft font-bold text-lg uppercase tracking-wider cursor-not-allowed opacity-80"
+          >
+            {submitLabel}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

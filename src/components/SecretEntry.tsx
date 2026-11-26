@@ -1,0 +1,134 @@
+import React, { useState } from 'react';
+import { DigitPad } from './DigitPad';
+import { validateGuess } from '../utils/gameLogic';
+
+interface SecretEntryProps {
+  title?: string;
+  subtitle?: string;
+  playerName?: string;
+  onConfirm: (secret: string) => void;
+  onCancel?: () => void;
+}
+
+export function SecretEntry({
+  title = 'Set your secret number',
+  subtitle = 'Only you see this. Your opponent never sees it.',
+  playerName,
+  onConfirm,
+  onCancel,
+}: SecretEntryProps): React.JSX.Element {
+  const [secret, setSecret] = useState<string>('');
+  const [isMasked, setIsMasked] = useState<boolean>(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const handleAddDigit = (digit: string) => {
+    if (secret.length >= 4) return;
+    setErrorMessage(null);
+    setSecret((prev) => prev + digit);
+  };
+
+  const handleDeleteDigit = () => {
+    if (secret.length === 0) return;
+    setErrorMessage(null);
+    setSecret((prev) => prev.slice(0, -1));
+  };
+
+  const handleConfirm = () => {
+    const validation = validateGuess(secret);
+    if (!validation.isValid) {
+      setErrorMessage(validation.error || 'Secret must be 4 different digits');
+      return;
+    }
+    onConfirm(secret);
+  };
+
+  const cells: (string | null)[] = [
+    secret[0] || null,
+    secret[1] || null,
+    secret[2] || null,
+    secret[3] || null,
+  ];
+
+  return (
+    <div className="w-full flex flex-col justify-between min-h-full p-4 sm:p-5 bg-paper">
+      {/* Header */}
+      <div className="w-full flex items-center justify-between pb-3 border-b-2 border-ink">
+        {onCancel ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            className="py-1 px-3 rounded-full border-2 border-ink font-bold text-xs uppercase btn-press hover:bg-paper-soft"
+          >
+            ← Back
+          </button>
+        ) : (
+          <div className="w-12" />
+        )}
+        <span className="font-black text-sm uppercase tracking-wider text-ink text-center">
+          {playerName ? `${playerName}'s Secret` : 'Secret Setup'}
+        </span>
+        <button
+          type="button"
+          onClick={() => setIsMasked(!isMasked)}
+          className="py-1 px-3 rounded-full border-2 border-ink font-bold text-xs uppercase btn-press hover:bg-paper-soft"
+          title={isMasked ? 'Reveal secret' : 'Hide secret'}
+        >
+          {isMasked ? 'Show' : 'Hide'}
+        </button>
+      </div>
+
+      {/* Title & Instructions */}
+      <div className="text-center my-4">
+        <h2 className="text-xl font-black uppercase text-ink tracking-tight">
+          {title}
+        </h2>
+        <p className="text-xs font-semibold text-ink-soft mt-1 max-w-[280px] mx-auto">
+          {subtitle}
+        </p>
+      </div>
+
+      {/* 4 Secret Digit Cells */}
+      <div className="flex flex-col items-center my-2">
+        <div className="flex items-center justify-center gap-3">
+          {cells.map((digit, idx) => {
+            const isFilled = digit !== null;
+            return (
+              <div
+                key={idx}
+                className={`w-14 h-16 rounded-cell flex items-center justify-center bg-paper tabular-nums transition-all ${
+                  isFilled
+                    ? 'border-2 border-ink text-ink font-black text-2xl shadow-hard-2'
+                    : 'border-2 border-dashed border-ink text-ink-soft'
+                }`}
+              >
+                {isFilled ? (isMasked ? '•' : digit) : ''}
+              </div>
+            );
+          })}
+        </div>
+
+        {errorMessage && (
+          <p className="text-xs font-bold text-ink mt-3 uppercase tracking-wide bg-paper-soft px-3 py-1 border border-ink rounded-md">
+            {errorMessage}
+          </p>
+        )}
+      </div>
+
+      {/* Digit Pad */}
+      <div className="w-full my-3">
+        <DigitPad
+          currentGuess={secret}
+          onAddDigit={handleAddDigit}
+          onDeleteDigit={handleDeleteDigit}
+          onGuess={handleConfirm}
+          submitLabel="SET SECRET"
+        />
+      </div>
+
+      {/* Security notice */}
+      <div className="text-center text-[11px] font-semibold text-ink-soft pt-2">
+        All 4 digits must be different (0-9)
+      </div>
+    </div>
+  );
+}

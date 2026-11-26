@@ -1,0 +1,735 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { UserProfile, GuessRecord } from '../types';
+import {
+  generateRoomCode,
+  getMyPlayerId,
+  createRoomInFirebase,
+  joinRoomInFirebase,
+  enterLobbyAsCreator,
+  submitSecretToFirebase,
+  submitGuessToFirebase,
+  leaveRoomInFirebase,
+  subscribeToRoom,
+  RoomData,
+} from '../services/firebase';
+import { evaluateGuess, isWinningGuess } from '../utils/gameLogic';
+import { CurrentGuessDisplay, HistoryDigitsDisplay, FeedbackCountsLabel } from './FeedbackRow';
+import { DigitPad } from './DigitPad';
+import { SecretEntry } from './SecretEntry';
+import { SparkleIcon } from './icons/Icons';
+
+interface OnlineRoomProps {
+  profile: UserProfile;
+  onUpdateProfile: (updated: UserProfile) => void;
+  onBackToHome: () => void;
+  onStartBotRematch: () => void;
+}
+
+type OnlineView =
+  | 'mode-select'
+  | 'create'
+  | 'lobby'
+  | 'secret-entry'
+  | 'waiting-secrets'
+  | 'duel'
+  | 'opponent-left';
+
+export function OnlineRoom({
+  profile,
+  onUpdateProfile,
+  onBackToHome,
+  onStartBotRematch,
+}: OnlineRoomProps): React.JSX.Element {
+  const [tab, setTab] = useState<'create' | 'join'>('create');
+  const [view, setView] = useState<OnlineView>('mode-select');
+
+  const [roomCode, setRoomCode] = useState<string>('');
+  const [joinInput, setJoinInput] = useState<string>('');
+  const [copied, setCopied] = useState<boolean>(false);
+  const [joinError, setJoinError] = useState<string | null>(null);
+
+  const [myRole, setMyRole] = useState<'creator' | 'opponent'>('creator');
+  const [roomData, setRoomData] = useState<RoomData | null>(null);
+  const [currentGuess, setCurrentGuess] = useState<string>('');
+  const [activeHistoryTab, setActiveHistoryTab] = useState<'yours' | 'opponent'>('yours');
+  const [hasAwardedXp, setHasAwardedXp] = useState<boolean>(false);
+
+  const unsubscribeRef = useRef<(() => void) | null>(null);
+  const playerId = getMyPlayerId();
+
+  // Cleanup room subscription on unmount
+  useEffect(() => {
+    return () => {
+      if (unsubscribeRef.current) {
+        unsubscribeRef.current();
+      }
+    };
+  }, []);
+
+  // Listen live to Firebase room updates
+  const startListening = (code: string) => {
+    if (unsubscribeRef.current) {
+      unsubscribeRef.current();
+    }
+    unsubscribeRef.current = subscribeToRoom(code, (data) => {
+      setRoomData(data);
+    });
+  };
+
+  // React to live room state changes
+  useEffect(() => {
+    if (!roomData) return;
+
+    // Handle opponent left or forfeit
+    if (roomData.status === 'abandoned' && roomData.leftPlayerId !== playerId) {
+      setView('opponent-left');
+      return;
+    }
+
+    // Both players confirmed secrets -> game starts together immediately!
+    if (roomData.status === 'playing' && (view === 'waiting-secrets' || view === 'secret-entry')) {
+      setView('duel');
+      return;
+    }
+
+    // Handle game completion awards
+    if (roomData.status === 'ended' && !hasAwardedXp) {
+      const isWinner = roomData.winner === myRole;
+      const xpEarned = isWinner ? 100 : 20;
+      setHasAwardedXp(true);
+
+      onUpdateProfile({
+        ...profile,
+        xp: profile.xp + xpEarned,
+        stats: {
+          gamesPlayed: profile.stats.gamesPlayed + 1,
+          gamesWon: isWinner ? profile.stats.gamesWon + 1 : profile.stats.gamesWon,
+          currentStreak: isWinner ? profile.stats.currentStreak + 1 : 0,
+          bestStreak: Math.max(
+            profile.stats.bestStreak,
+            isWinner ? profile.stats.currentStreak + 1 : 0,
+          ),
+        },
+      });
+    }
+  }, [roomData, view, myRole, hasAwardedXp, playerId, profile, onUpdateProfile]);
+
+  // Creator starts room creation
+  const handleStartCreate = async () => {
+    const code = generateRoomCode();
+    setRoomCode(code);
+    setMyRole('creator');
+    setHasAwardedXp(false);
+    setView('create');
+    await createRoomInFirebase(code, profile.nickname);
+    startListening(code);
+  };
+
+  // Creator enters lobby once real friend has joined
+  const handleCreatorEnterLobby = async () => {
+    if (!roomCode) return;
+    await enterLobbyAsCreator(roomCode);
+    setView('lobby');
+  };
+
+  // Joiner submits room code
+  const handleJoin = async () => {
+    const cleaned = joinInput.trim().toUpperCase();
+    if (cleaned.length !== 6) {
+      setJoinError('Room not found — check the code and try again.');
+      return;
+    }
+
+    setJoinError(null);
+    const result = await joinRoomInFirebase(cleaned, profile.nickname);
+
+    if (!result.success) {
+      setJoinError(result.error || 'Failed to join room.');
+      return;
+    }
+
+    setRoomCode(cleaned);
+    setMyRole('opponent');
+    setHasAwardedXp(false);
+    startListening(cleaned);
+    setView('lobby');
+  };
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(roomCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback
+    }
+  };
+
+  const handleShareLink = async () => {
+    const shareData = {
+      title: 'Guess The Number Duel',
+      text: `Join my Guess The Number room: ${roomCode}`,
+      url: window.location.href,
+    };
+    try {
+      if (navigator.share) {
+        await navigator.share(shareData);
+      } else {
+        handleCopyCode();
+      }
+    } catch {
+      handleCopyCode();
+    }
+  };
+
+  // Submits secret to Firebase
+  const handleConfirmMySecret = async (secret: string) => {
+    if (!roomCode) return;
+    setView('waiting-secrets');
+    await submitSecretToFirebase(roomCode, myRole, secret);
+  };
+
+  // Active player submits a guess in duel
+  const handleMyGuess = async () => {
+    if (!roomData || currentGuess.length !== 4) return;
+    const isMyTurn = roomData.currentTurn === myRole;
+    if (!isMyTurn || roomData.status !== 'playing') return;
+
+    const otherRole = myRole === 'creator' ? 'opponent' : 'creator';
+    const otherPlayerData = roomData[otherRole];
+    if (!otherPlayerData || !otherPlayerData.secret) return;
+
+    const targetSecret = otherPlayerData.secret;
+    const feedback = evaluateGuess(currentGuess, targetSecret);
+    const myExistingGuesses = roomData[myRole]?.guesses || [];
+    const newGuessNum = myExistingGuesses.length + 1;
+
+    const newRecord: GuessRecord = {
+      guessNumber: newGuessNum,
+      guess: currentGuess,
+      greenCount: feedback.greenCount,
+      yellowCount: feedback.yellowCount,
+      timestamp: Date.now(),
+      guesser: profile.nickname,
+    };
+
+    const isWin = isWinningGuess(feedback);
+    const updated = [newRecord, ...myExistingGuesses];
+    setCurrentGuess('');
+    await submitGuessToFirebase(roomCode, myRole, updated, isWin);
+  };
+
+  // Leave room / forfeit
+  const handleLeaveMatch = async () => {
+    if (roomCode) {
+      await leaveRoomInFirebase(roomCode);
+    }
+    onBackToHome();
+  };
+
+  // Role data helpers
+  const creatorData = roomData?.creator;
+  const opponentData = roomData?.opponent;
+  const myPlayerData = myRole === 'creator' ? creatorData : opponentData;
+  const oppPlayerData = myRole === 'creator' ? opponentData : creatorData;
+
+  const myGuesses = myPlayerData?.guesses || [];
+  const opponentGuesses = oppPlayerData?.guesses || [];
+  const myLast = myGuesses.length > 0 ? myGuesses[0] : null;
+  const oppLast = opponentGuesses.length > 0 ? opponentGuesses[0] : null;
+
+  // Check if both players are present in lobby
+  const bothInLobby = Boolean(creatorData?.inLobby && opponentData?.inLobby);
+  const isMyTurn = roomData?.status === 'playing' && roomData?.currentTurn === myRole;
+
+  // View: Secret Setup
+  if (view === 'secret-entry') {
+    return (
+      <SecretEntry
+        title="Set your secret number"
+        subtitle="Only you see this. Your opponent never sees it."
+        onConfirm={handleConfirmMySecret}
+        onCancel={() => setView('lobby')}
+      />
+    );
+  }
+
+  // View: Waiting for opponent's secret
+  if (view === 'waiting-secrets') {
+    return (
+      <div className="w-full flex-1 flex flex-col justify-center items-center text-center p-6 bg-paper">
+        <div className="w-20 h-20 rounded-full border-3 border-ink flex items-center justify-center font-black text-2xl mb-4">
+          🔒
+        </div>
+        <h2 className="text-xl font-black uppercase text-ink">
+          Secret Locked!
+        </h2>
+        <div className="flex items-center gap-2 mt-4 text-xs font-bold text-ink">
+          <span className="w-2.5 h-2.5 rounded-full bg-ink animate-pulse" />
+          <span>Waiting for opponent to set their secret…</span>
+        </div>
+        <p className="text-xs text-ink-soft mt-3 max-w-[280px]">
+          Both players start at the exact same moment. Neither player can guess early.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full flex flex-col justify-between min-h-screen sm:min-h-[844px] p-4 sm:p-5 relative bg-paper">
+      {/* Top Bar */}
+      <header className="w-full flex items-center justify-between pb-3 border-b-2 border-ink">
+        <button
+          type="button"
+          onClick={handleLeaveMatch}
+          className="py-1 px-3 rounded-full border-2 border-ink font-bold text-xs uppercase btn-press hover:bg-paper-soft"
+        >
+          ← Exit
+        </button>
+        <span className="font-black text-sm uppercase tracking-wider text-ink">
+          FRIENDS ONLINE
+        </span>
+        {view === 'duel' ? (
+          <button
+            type="button"
+            onClick={handleLeaveMatch}
+            className="text-[10px] font-bold text-ink-soft underline uppercase cursor-pointer"
+            title="Forfeit room"
+          >
+            Forfeit
+          </button>
+        ) : (
+          <div className="w-12" />
+        )}
+      </header>
+
+      {/* Mode Select / Create & Join Tabs */}
+      {view === 'mode-select' && (
+        <div className="flex-1 flex flex-col justify-between my-2">
+          {/* Top Tabs */}
+          <div className="flex gap-2 p-1 bg-paper border-2 border-ink rounded-full">
+            <button
+              type="button"
+              onClick={() => {
+                setTab('create');
+                setJoinError(null);
+              }}
+              className={`flex-1 py-2 rounded-full font-black text-xs uppercase tracking-wider transition-all ${
+                tab === 'create'
+                  ? 'bg-ink text-paper shadow-hard-2'
+                  : 'text-ink hover:bg-paper-soft'
+              }`}
+            >
+              Create Room
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('join');
+                setJoinError(null);
+              }}
+              className={`flex-1 py-2 rounded-full font-black text-xs uppercase tracking-wider transition-all ${
+                tab === 'join'
+                  ? 'bg-ink text-paper shadow-hard-2'
+                  : 'text-ink hover:bg-paper-soft'
+              }`}
+            >
+              Join Room
+            </button>
+          </div>
+
+          {tab === 'create' ? (
+            <div className="my-auto flex flex-col items-center text-center gap-4">
+              <div className="w-20 h-20 rounded-full border-3 border-ink flex items-center justify-center font-black text-2xl">
+                ✦
+              </div>
+              <h2 className="text-xl font-black uppercase text-ink">
+                Host a Duel
+              </h2>
+              <p className="text-xs font-semibold text-ink-soft max-w-[280px]">
+                Create a 6-character room code. A real friend must join before the lobby opens.
+              </p>
+              <button
+                type="button"
+                onClick={handleStartCreate}
+                className="w-full max-w-xs py-4 rounded-full bg-ink text-paper border-2 border-ink font-black text-base uppercase tracking-wider shadow-hard-4 btn-press cursor-pointer mt-2"
+              >
+                CREATE ROOM
+              </button>
+            </div>
+          ) : (
+            <div className="my-auto flex flex-col items-center text-center gap-4">
+              <div className="w-20 h-20 rounded-full border-3 border-ink flex items-center justify-center font-black text-2xl">
+                #
+              </div>
+              <h2 className="text-xl font-black uppercase text-ink">
+                Join with Room Code
+              </h2>
+              <div className="w-full max-w-xs flex flex-col gap-2">
+                <input
+                  type="text"
+                  maxLength={6}
+                  value={joinInput}
+                  onChange={(e) => {
+                    setJoinInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+                    setJoinError(null);
+                  }}
+                  placeholder="CODE e.g. K7Q2XA"
+                  className="w-full py-3 px-4 border-2 border-ink rounded-input text-center text-xl font-black tracking-widest text-ink outline-none focus:shadow-hard-2 bg-paper uppercase"
+                />
+                {joinError && (
+                  <p className="text-xs font-bold text-ink uppercase tracking-wide bg-paper-soft py-1 px-2 border border-ink rounded-md">
+                    {joinError}
+                  </p>
+                )}
+                <p className="text-xs font-medium text-ink-soft">
+                  Enter the 6-character code your friend sent you.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleJoin}
+                className="w-full max-w-xs py-4 rounded-full bg-ink text-paper border-2 border-ink font-black text-base uppercase tracking-wider shadow-hard-4 btn-press cursor-pointer"
+              >
+                JOIN ROOM
+              </button>
+            </div>
+          )}
+
+          <div className="text-center text-[11px] font-semibold text-ink-soft py-2">
+            Realtime Firebase Sync · 6-Character Room Codes
+          </div>
+        </div>
+      )}
+
+      {/* Creator Waiting Screen: Listens live to Firebase */}
+      {view === 'create' && (
+        <div className="flex-1 flex flex-col justify-between my-2">
+          <div className="my-auto flex flex-col items-center text-center gap-4">
+            <h2 className="text-lg font-black uppercase text-ink">
+              Your Room Code
+            </h2>
+            <div className="w-full max-w-xs p-6 bg-paper border-3 border-ink rounded-card shadow-hard-4 flex flex-col items-center">
+              <span className="text-4xl font-black tracking-[0.2em] text-ink tabular-nums">
+                {roomCode}
+              </span>
+            </div>
+
+            <div className="w-full max-w-xs flex gap-2">
+              <button
+                type="button"
+                onClick={handleCopyCode}
+                className="flex-1 py-3 rounded-full bg-paper text-ink border-2 border-ink font-bold text-xs uppercase shadow-hard-2 btn-press cursor-pointer hover:bg-paper-soft"
+              >
+                {copied ? 'Copied!' : 'Copy Code'}
+              </button>
+              <button
+                type="button"
+                onClick={handleShareLink}
+                className="flex-1 py-3 rounded-full bg-paper text-ink border-2 border-ink font-bold text-xs uppercase shadow-hard-2 btn-press cursor-pointer hover:bg-paper-soft"
+              >
+                Share Link
+              </button>
+            </div>
+
+            {/* Live Status: Only enabled when real opponent joins */}
+            {!opponentData ? (
+              <div className="flex items-center gap-2 mt-4 text-xs font-bold text-ink">
+                <span className="w-2.5 h-2.5 rounded-full bg-ink animate-pulse" />
+                <span>Waiting for your friend…</span>
+              </div>
+            ) : (
+              <div className="w-full max-w-xs flex flex-col items-center gap-3 mt-4">
+                <div className="text-sm font-black text-ink uppercase">
+                  Friend joined! ({opponentData.nickname})
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCreatorEnterLobby}
+                  className="w-full py-3.5 rounded-full bg-ink text-paper border-2 border-ink font-black text-sm uppercase tracking-wider shadow-hard-4 btn-press cursor-pointer"
+                >
+                  ENTER LOBBY
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (unsubscribeRef.current) unsubscribeRef.current();
+              setView('mode-select');
+            }}
+            className="w-full py-3 rounded-full bg-paper text-ink border-2 border-ink font-bold text-xs uppercase shadow-hard-2 btn-press"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Waiting Lobby Screen */}
+      {view === 'lobby' && (
+        <div className="flex-1 flex flex-col justify-between my-2">
+          <div className="my-auto flex flex-col items-center text-center gap-4">
+            <h2 className="text-xl font-black uppercase text-ink tracking-tight">
+              Waiting Lobby
+            </h2>
+            <p className="text-xs font-semibold text-ink-soft">
+              Room Code: <span className="font-black text-ink">{roomCode}</span>
+            </p>
+
+            <div className="w-full max-w-xs flex flex-col gap-3 my-2">
+              {/* Creator Card */}
+              <div className="p-3 bg-paper border-2 border-ink rounded-input flex items-center justify-between shadow-hard-2">
+                <span className="font-bold text-sm text-ink">
+                  {creatorData?.nickname || 'Host'} {myRole === 'creator' ? '(You)' : '(Host)'}
+                </span>
+                <span className="text-xs font-black text-ink">
+                  {creatorData?.inLobby ? '✓ Ready' : 'Entering...'}
+                </span>
+              </div>
+
+              {/* Opponent Card */}
+              <div className="p-3 bg-paper border-2 border-ink rounded-input flex items-center justify-between shadow-hard-2">
+                <span className="font-bold text-sm text-ink">
+                  {opponentData?.nickname || 'Friend'} {myRole === 'opponent' ? '(You)' : ''}
+                </span>
+                <span className="text-xs font-black text-ink">
+                  {opponentData?.inLobby ? '✓ Ready' : 'Waiting...'}
+                </span>
+              </div>
+            </div>
+
+            {/* Set Secret Button: Only active when BOTH players have entered lobby */}
+            {bothInLobby ? (
+              <button
+                type="button"
+                onClick={() => setView('secret-entry')}
+                className="w-full max-w-xs py-4 rounded-full bg-ink text-paper border-2 border-ink font-black text-base uppercase tracking-wider shadow-hard-4 btn-press cursor-pointer mt-2"
+              >
+                SET YOUR SECRET
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled
+                className="w-full max-w-xs py-4 rounded-full bg-paper text-ink-soft border-2 border-ink-soft font-bold text-xs uppercase tracking-wider cursor-not-allowed opacity-80 mt-2"
+              >
+                {myRole === 'opponent'
+                  ? 'Waiting for host to enter lobby...'
+                  : 'Waiting for opponent to enter lobby...'}
+              </button>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleLeaveMatch}
+            className="w-full py-3 rounded-full bg-paper text-ink border-2 border-ink font-bold text-xs uppercase shadow-hard-2 btn-press"
+          >
+            Leave Lobby
+          </button>
+        </div>
+      )}
+
+      {/* Duel Screen */}
+      {view === 'duel' && (
+        <div className="flex-1 flex flex-col justify-between">
+          {/* Turn Indicator & Score Bar */}
+          <div className="w-full flex items-center justify-between py-2 border-b border-ink/20">
+            <div
+              className={`py-1.5 px-3 rounded-full text-xs font-black uppercase tracking-wider border-2 border-ink ${
+                isMyTurn
+                  ? 'bg-ink text-paper shadow-hard-2'
+                  : 'bg-paper text-ink-soft border-ink-soft'
+              }`}
+            >
+              {isMyTurn ? 'YOUR TURN' : "OPPONENT'S TURN"}
+            </div>
+
+            {/* Top Score Bar: Exactly matches latest history counts */}
+            <div className="text-right text-xs font-bold text-ink tabular-nums">
+              <span>
+                You: <span className="text-feedback-green">{myLast ? myLast.greenCount : 0} green</span>, <span className="text-feedback-yellow">{myLast ? myLast.yellowCount : 0} yellow</span>
+              </span>
+              <span className="mx-1.5 text-ink-soft">·</span>
+              <span>
+                Opponent: <span className="text-feedback-green">{oppLast ? oppLast.greenCount : 0} green</span>, <span className="text-feedback-yellow">{oppLast ? oppLast.yellowCount : 0} yellow</span>
+              </span>
+            </div>
+          </div>
+
+          <div className="text-center py-1 text-[11px] font-semibold text-ink-soft">
+            First to 4 greens wins · Unlimited guesses
+          </div>
+
+          {/* Current Guess Display */}
+          <div className="my-2 flex flex-col items-center">
+            <CurrentGuessDisplay guess={currentGuess} />
+            {!isMyTurn && (
+              <p className="text-xs font-bold text-ink-soft mt-2 uppercase tracking-wide">
+                Waiting for opponent to guess…
+              </p>
+            )}
+          </div>
+
+          {/* Digit Pad */}
+          <div className="w-full my-2">
+            <DigitPad
+              currentGuess={currentGuess}
+              onAddDigit={(d) => currentGuess.length < 4 && setCurrentGuess((p) => p + d)}
+              onDeleteDigit={() => setCurrentGuess((p) => p.slice(0, -1))}
+              onGuess={handleMyGuess}
+              disabled={!isMyTurn || roomData?.status !== 'playing'}
+            />
+          </div>
+
+          {/* Dual Histories */}
+          <div className="w-full mt-2 pt-3 border-t-2 border-ink flex-1 flex flex-col">
+            <div className="flex gap-2 mb-2">
+              <button
+                type="button"
+                onClick={() => setActiveHistoryTab('yours')}
+                className={`flex-1 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
+                  activeHistoryTab === 'yours'
+                    ? 'bg-ink text-paper border-2 border-ink shadow-hard-2'
+                    : 'bg-paper text-ink border-2 border-ink hover:bg-paper-soft'
+                }`}
+              >
+                Yours ({myGuesses.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveHistoryTab('opponent')}
+                className={`flex-1 py-1.5 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
+                  activeHistoryTab === 'opponent'
+                    ? 'bg-ink text-paper border-2 border-ink shadow-hard-2'
+                    : 'bg-paper text-ink border-2 border-ink hover:bg-paper-soft'
+                }`}
+              >
+                Opponent ({opponentGuesses.length})
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto max-h-40 flex flex-col gap-2.5 pr-1">
+              {(activeHistoryTab === 'yours' ? myGuesses : opponentGuesses).length === 0 ? (
+                <div className="my-auto text-center py-5 border-2 border-dashed border-ink/40 rounded-card p-4">
+                  <p className="text-xs font-semibold text-ink-soft">
+                    No guesses yet in this history.
+                  </p>
+                </div>
+              ) : (
+                (activeHistoryTab === 'yours' ? myGuesses : opponentGuesses).map((rec) => (
+                  <div
+                    key={rec.guessNumber}
+                    className="w-full bg-paper border-2 border-ink rounded-card p-2.5 shadow-hard-2 flex items-center justify-between"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-black text-sm text-ink tabular-nums">
+                        #{rec.guessNumber}
+                      </span>
+                      <HistoryDigitsDisplay digits={rec.guess} />
+                    </div>
+                    <FeedbackCountsLabel
+                      greenCount={rec.greenCount}
+                      yellowCount={rec.yellowCount}
+                    />
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Opponent Left / Forfeit Banner Card */}
+      {view === 'opponent-left' && (
+        <div className="fixed inset-0 bg-ink/60 flex items-center justify-center p-4 z-50">
+          <div className="w-full max-w-sm bg-paper border-3 border-ink rounded-card shadow-hard-4 p-6 flex flex-col items-center text-center">
+            <h3 className="text-2xl font-black uppercase tracking-tight text-ink">
+              Opponent left — you win!
+            </h3>
+            <p className="text-xs font-semibold text-ink-soft mt-2">
+              The opponent has disconnected or left the room.
+            </p>
+            <div className="w-full mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={onStartBotRematch}
+                className="w-full py-3 rounded-full bg-ink text-paper border-2 border-ink font-black text-sm uppercase tracking-wider shadow-hard-3 btn-press cursor-pointer"
+              >
+                Rematch vs Bot
+              </button>
+              <button
+                type="button"
+                onClick={onBackToHome}
+                className="w-full py-3 rounded-full bg-paper text-ink border-2 border-ink font-bold text-sm uppercase tracking-wider shadow-hard-2 btn-press cursor-pointer hover:bg-paper-soft"
+              >
+                Back to Home
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Duel Game Ended (Win / Loss) */}
+      {roomData?.status === 'ended' && (
+        <div className="fixed inset-0 bg-ink/60 flex items-center justify-center p-4 z-50">
+          <div className="w-full max-w-sm bg-paper border-3 border-ink rounded-card shadow-hard-4 p-6 flex flex-col items-center text-center relative">
+            <div className="absolute top-3 left-3 text-ink">
+              <SparkleIcon className="w-4 h-4" />
+            </div>
+            <div className="absolute top-3 right-3 text-ink">
+              <SparkleIcon className="w-4 h-4" />
+            </div>
+
+            <h3 className="text-2xl font-black uppercase tracking-tight text-ink mt-1">
+              {roomData.winner === myRole ? 'YOU WIN!' : 'OPPONENT WINS'}
+            </h3>
+
+            <p className="text-xs font-bold text-ink-soft uppercase tracking-wider mt-1">
+              {roomData.winner === myRole ? '+100 XP Earned' : '+20 XP Earned'}
+            </p>
+
+            <div className="w-full my-4 p-3 border-2 border-ink rounded-input bg-paper-soft flex justify-around text-center">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft block">
+                  Your Secret
+                </span>
+                <span className="text-lg font-black text-ink tracking-widest tabular-nums">
+                  {myPlayerData?.secret}
+                </span>
+              </div>
+              <div className="w-[1px] bg-ink/20" />
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft block">
+                  Opponent's Secret
+                </span>
+                <span className="text-lg font-black text-ink tracking-widest tabular-nums">
+                  {oppPlayerData?.secret}
+                </span>
+              </div>
+            </div>
+
+            <div className="w-full mt-4 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={handleStartCreate}
+                className="w-full py-3 rounded-full bg-ink text-paper border-2 border-ink font-black text-sm uppercase tracking-wider shadow-hard-3 btn-press cursor-pointer"
+              >
+                New Online Room
+              </button>
+              <button
+                type="button"
+                onClick={onBackToHome}
+                className="w-full py-3 rounded-full bg-paper text-ink border-2 border-ink font-bold text-sm uppercase tracking-wider shadow-hard-2 btn-press cursor-pointer hover:bg-paper-soft"
+              >
+                Back to Home
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
