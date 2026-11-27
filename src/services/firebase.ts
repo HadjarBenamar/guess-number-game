@@ -11,6 +11,7 @@ import {
   DatabaseReference,
 } from 'firebase/database';
 import { GuessRecord } from '../types/index';
+import { generateSecret } from '../utils/gameLogic';
 
 export const FIREBASE_CONFIG = {
   apiKey: 'AIzaSyDTxB8F3g8ZFp8ZjpPGjspOLN5OzF547uE',
@@ -60,6 +61,7 @@ export interface RoomData {
   createdAt: number;
   status: 'waiting' | 'lobby' | 'secret_entry' | 'playing' | 'ended' | 'abandoned';
   gameType?: 'duel' | 'race';
+  sharedSecret?: string;
   creator: RoomPlayerData;
   opponent?: RoomPlayerData | null;
   currentTurn: 'creator' | 'opponent';
@@ -85,16 +87,18 @@ export async function createRoomInFirebase(
 ): Promise<void> {
   const playerId = getMyPlayerId();
   const roomRef = ref(rtdb, `rooms/${code}`);
+  const isRace = gameType === 'race';
   const initialRoom: RoomData = {
     code,
     createdAt: Date.now(),
     status: 'waiting',
     gameType,
+    sharedSecret: isRace ? generateSecret() : undefined,
     creator: {
       id: playerId,
       nickname: nickname || 'Player',
-      inLobby: false,
-      secretReady: false,
+      inLobby: isRace ? true : false,
+      secretReady: isRace ? true : false,
     },
     opponent: null,
     currentTurn: 'creator',
@@ -131,17 +135,26 @@ export async function joinRoomInFirebase(
     return { success: false, error: 'Room is full.' };
   }
 
+  const isRace = room.gameType === 'race';
+
   // Join as opponent
   const opponentData: RoomPlayerData = {
     id: playerId,
     nickname: nickname || 'Friend',
     inLobby: true,
-    secretReady: false,
+    secretReady: isRace ? true : false,
   };
 
-  await update(ref(rtdb, `rooms/${code}`), {
+  const updates: Record<string, any> = {
     opponent: opponentData,
-  });
+  };
+
+  if (isRace) {
+    // Race auto-starts when the second player joins: creator and joiner both go to 'playing' together
+    updates.status = 'playing';
+  }
+
+  await update(ref(rtdb, `rooms/${code}`), updates);
 
   return { success: true };
 }
@@ -255,21 +268,36 @@ export async function requestRematchInFirebase(
   const otherAccepted = Boolean(room.rematch?.[otherRole]);
 
   if (otherAccepted) {
-    // Both players agreed to rematch! Reset round state in the same room
-    await update(roomRef, {
-      status: 'secret_entry',
-      winner: null,
-      winTimestamp: null,
-      nudge: null,
-      currentTurn: 'creator',
-      rematch: null,
-      'creator/secret': null,
-      'creator/secretReady': false,
-      'creator/guesses': null,
-      'opponent/secret': null,
-      'opponent/secretReady': false,
-      'opponent/guesses': null,
-    });
+    if (room.gameType === 'race') {
+      // Race rematch: generate a NEW shared secret and start playing immediately
+      await update(roomRef, {
+        status: 'playing',
+        sharedSecret: generateSecret(),
+        winner: null,
+        winTimestamp: null,
+        nudge: null,
+        currentTurn: 'creator',
+        rematch: null,
+        'creator/guesses': null,
+        'opponent/guesses': null,
+      });
+    } else {
+      // Duel mode: reset round state in the same room for secret setup
+      await update(roomRef, {
+        status: 'secret_entry',
+        winner: null,
+        winTimestamp: null,
+        nudge: null,
+        currentTurn: 'creator',
+        rematch: null,
+        'creator/secret': null,
+        'creator/secretReady': false,
+        'creator/guesses': null,
+        'opponent/secret': null,
+        'opponent/secretReady': false,
+        'opponent/guesses': null,
+      });
+    }
   } else {
     // This player requested rematch — waiting for opponent to accept
     await update(roomRef, {

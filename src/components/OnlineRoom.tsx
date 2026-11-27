@@ -195,10 +195,19 @@ export function OnlineRoom({
       return;
     }
 
-    // Both players confirmed secrets -> game starts together immediately!
-    if (roomData.status === 'playing' && (view === 'waiting-secrets' || view === 'secret-entry')) {
-      setView('duel');
-      return;
+    // When room status is 'playing', transition to active play view
+    if (roomData.status === 'playing') {
+      if (hasAwardedXp) {
+        // Rematch started in Race mode! Reset round state
+        setGuessSlots([null, null, null, null]);
+        setHighlightedDigit(null);
+        setRedDigits(new Set());
+        setHasAwardedXp(false);
+      }
+      if (view !== 'duel') {
+        setView('duel');
+        return;
+      }
     }
 
     // Handle game completion awards
@@ -314,11 +323,17 @@ export function OnlineRoom({
     if (!isRace && !isMyTurn) return;
     if (roomData.status !== 'playing') return;
 
-    const otherRole = myRole === 'creator' ? 'opponent' : 'creator';
-    const otherPlayerData = roomData[otherRole];
-    if (!otherPlayerData || !otherPlayerData.secret) return;
+    let targetSecret: string | undefined;
+    if (isRace) {
+      targetSecret = roomData.sharedSecret;
+    } else {
+      const otherRole = myRole === 'creator' ? 'opponent' : 'creator';
+      const otherPlayerData = roomData[otherRole];
+      targetSecret = otherPlayerData?.secret;
+    }
 
-    const targetSecret = otherPlayerData.secret;
+    if (!targetSecret) return;
+
     const feedback = evaluateGuess(currentGuess, targetSecret);
     const myExistingGuesses = roomData[myRole]?.guesses || [];
     const newGuessNum = myExistingGuesses.length + 1;
@@ -372,8 +387,8 @@ export function OnlineRoom({
   // Check if both players are present in lobby
   const bothInLobby = Boolean(creatorData?.inLobby && opponentData?.inLobby);
 
-  // View: Secret Setup
-  if (view === 'secret-entry') {
+  // View: Secret Setup (Duel only - Race never uses Secret Setup)
+  if (!isRace && view === 'secret-entry') {
     return (
       <SecretEntry
         title="Set your secret number"
@@ -384,8 +399,8 @@ export function OnlineRoom({
     );
   }
 
-  // View: Waiting for opponent's secret
-  if (view === 'waiting-secrets') {
+  // View: Waiting for opponent's secret (Duel only)
+  if (!isRace && view === 'waiting-secrets') {
     return (
       <div className="w-full flex-1 flex flex-col justify-center items-center text-center p-6 bg-paper">
         <div className="w-20 h-20 rounded-full border-3 border-ink flex items-center justify-center font-black text-2xl mb-4">
@@ -645,8 +660,8 @@ export function OnlineRoom({
               </div>
             </div>
 
-            {/* Set Secret Button: Only active when BOTH players have entered lobby */}
-            {bothInLobby ? (
+            {/* Set Secret Button: Only active in Duel when BOTH players have entered lobby */}
+            {!isRace && bothInLobby && (
               <button
                 type="button"
                 onClick={() => setView('secret-entry')}
@@ -654,7 +669,8 @@ export function OnlineRoom({
               >
                 SET YOUR SECRET
               </button>
-            ) : (
+            )}
+            {!isRace && !bothInLobby && (
               <button
                 type="button"
                 disabled
@@ -664,6 +680,12 @@ export function OnlineRoom({
                   ? 'Waiting for host to enter lobby...'
                   : 'Waiting for opponent to enter lobby...'}
               </button>
+            )}
+            {isRace && (
+              <div className="flex items-center gap-2 mt-2 text-xs font-bold text-ink">
+                <span className="w-2.5 h-2.5 rounded-full bg-ink animate-pulse" />
+                <span>Starting race...</span>
+              </div>
             )}
           </div>
 
@@ -931,25 +953,36 @@ export function OnlineRoom({
                 : '+20 XP Earned'}
             </p>
 
-            <div className="w-full my-4 p-3 border-2 border-ink rounded-input bg-paper-soft flex justify-around text-center">
-              <div>
+            {isRace ? (
+              <div className="w-full my-4 p-3 border-2 border-ink rounded-input bg-paper-soft flex flex-col items-center text-center">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft block">
-                  Your Secret
+                  Secret Number Was
                 </span>
-                <span className="text-lg font-black text-ink tracking-widest tabular-nums">
-                  {myPlayerData?.secret}
+                <span className="text-xl font-black text-ink tracking-widest tabular-nums mt-0.5">
+                  {roomData.sharedSecret}
                 </span>
               </div>
-              <div className="w-[1px] bg-ink/20" />
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft block">
-                  Opponent's Secret
-                </span>
-                <span className="text-lg font-black text-ink tracking-widest tabular-nums">
-                  {oppPlayerData?.secret}
-                </span>
+            ) : (
+              <div className="w-full my-4 p-3 border-2 border-ink rounded-input bg-paper-soft flex justify-around text-center">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft block">
+                    Your Secret
+                  </span>
+                  <span className="text-lg font-black text-ink tracking-widest tabular-nums">
+                    {myPlayerData?.secret}
+                  </span>
+                </div>
+                <div className="w-[1px] bg-ink/20" />
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-ink-soft block">
+                    Opponent's Secret
+                  </span>
+                  <span className="text-lg font-black text-ink tracking-widest tabular-nums">
+                    {oppPlayerData?.secret}
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="w-full mt-4 flex flex-col gap-2.5">
               {/* Rematch in SAME room with SAME opponent */}
