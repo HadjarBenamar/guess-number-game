@@ -10,6 +10,7 @@ import {
 } from '../utils/gameLogic';
 import { CurrentGuessDisplay, HistoryDigitsDisplay, FeedbackCountsLabel } from './FeedbackRow';
 import { DigitPad } from './DigitPad';
+import { RedDigitsRow } from './RedDigitsRow';
 import { SparkleIcon, SunIcon, MoonIcon } from './icons/Icons';
 
 interface BotGameProps {
@@ -43,6 +44,7 @@ export function BotGame({
 
   const [guessSlots, setGuessSlots] = useState<(string | null)[]>([null, null, null, null]);
   const [highlightedDigit, setHighlightedDigit] = useState<string | null>(null);
+  const [redDigits, setRedDigits] = useState<Set<string>>(() => new Set());
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showGiveUpConfirm, setShowGiveUpConfirm] = useState<boolean>(false);
   const [showExitConfirm, setShowExitConfirm] = useState<boolean>(false);
@@ -204,6 +206,7 @@ export function BotGame({
     setActiveGame(newGame);
     setGuessSlots([null, null, null, null]);
     setHighlightedDigit(null);
+    setRedDigits(new Set());
     setErrorMessage(null);
   };
 
@@ -324,25 +327,22 @@ export function BotGame({
         </div>
       )}
 
-      {/* Input Pad Area (Only while active) */}
-      {!activeGame.isGameOver ? (
-        <>
-          {/* Current Guess Display (Supports drag & drop onto individual slots) */}
-          <div className="my-0.5 flex flex-col items-center">
-            <CurrentGuessDisplay
-              slots={guessSlots}
-              onSlotDrop={handleSlotDrop}
-              onSlotClick={handleSlotClick}
-            />
-            {errorMessage && (
-              <p className="text-xs font-bold text-ink mt-1.5 uppercase tracking-wide bg-paper-soft px-3 py-0.5 border border-ink rounded-md">
-                {errorMessage}
-              </p>
-            )}
-          </div>
+      {/* Current Guess Display (Supports drag & drop onto individual slots) */}
+      {!activeGame.isGameOver && (
+        <div className="my-0.5 flex flex-col items-center">
+          <CurrentGuessDisplay
+            slots={guessSlots}
+            onSlotDrop={handleSlotDrop}
+            onSlotClick={handleSlotClick}
+          />
+          {errorMessage && (
+            <p className="text-xs font-bold text-ink mt-1.5 uppercase tracking-wide bg-paper-soft px-3 py-0.5 border border-ink rounded-md">
+              {errorMessage}
+            </p>
+          )}
 
           {/* Guesses-Left 10 Dots (Bot Only) */}
-          <div className="flex flex-col items-center gap-1 py-0.5">
+          <div className="flex flex-col items-center gap-1 py-0.5 mt-1">
             <div className="flex items-center gap-1">
               {Array.from({ length: 10 }).map((_, idx) => {
                 const isUsed = idx < guessesCount;
@@ -357,23 +357,12 @@ export function BotGame({
               })}
             </div>
           </div>
-
-          {/* Digit Pad */}
-          <div className="w-full my-0.5">
-            <DigitPad
-              currentGuess={currentGuess}
-              onAddDigit={handleAddDigit}
-              onDeleteDigit={handleDeleteDigit}
-              onGuess={handleGuess}
-              disabled={activeGame.isGameOver}
-            />
-          </div>
-        </>
-      ) : null}
+        </div>
+      )}
 
       {/* GUESSES HISTORY list: Shows ONLY current round guesses for review */}
-      <div className="w-full mt-1.5 pt-2 border-t-2 border-ink flex-1 flex flex-col min-h-0">
-        <div className="flex items-center justify-between mb-1.5 px-0.5">
+      <div className="w-full mt-1 pt-1 border-t-2 border-ink flex-1 flex flex-col min-h-0">
+        <div className="flex items-center justify-between mb-1 px-0.5">
           <span className="text-xs font-black uppercase tracking-wider text-ink">
             {activeGame.isGameOver ? 'Review Round Guesses' : 'Guesses History'} ({guessesCount})
           </span>
@@ -382,9 +371,9 @@ export function BotGame({
           </span>
         </div>
 
-        <div className="flex-1 overflow-y-auto max-h-[280px] sm:max-h-[340px] flex flex-col gap-1.5 sm:gap-2 pr-1">
+        <div className="flex-1 overflow-y-auto max-h-[220px] sm:max-h-[280px] flex flex-col gap-1.5 sm:gap-2 pr-1">
           {activeGame.guesses.length === 0 ? (
-            <div className="my-auto text-center py-5 border-2 border-dashed border-ink/40 rounded-card p-3">
+            <div className="my-auto text-center py-4 border-2 border-dashed border-ink/40 rounded-card p-3">
               <p className="text-xs font-semibold text-ink-soft">
                 No guesses yet — your first guess goes here.
               </p>
@@ -415,6 +404,34 @@ export function BotGame({
           )}
         </div>
       </div>
+
+      {/* Red Section under history and above keypad */}
+      {!activeGame.isGameOver && (
+        <div className="w-full flex flex-col">
+          <RedDigitsRow
+            redDigits={redDigits}
+            onToggleRed={(d) =>
+              setRedDigits((prev) => {
+                const next = new Set(prev);
+                if (next.has(d)) next.delete(d);
+                else next.add(d);
+                return next;
+              })
+            }
+          />
+
+          {/* Digit Pad */}
+          <div className="w-full my-0.5">
+            <DigitPad
+              currentGuess={currentGuess}
+              onAddDigit={handleAddDigit}
+              onDeleteDigit={handleDeleteDigit}
+              onGuess={handleGuess}
+              disabled={activeGame.isGameOver}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Give Up Confirmation Dialog */}
       {showGiveUpConfirm && (

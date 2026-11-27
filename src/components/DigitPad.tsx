@@ -7,6 +7,8 @@ interface DigitPadProps {
   onGuess: () => void;
   disabled?: boolean;
   submitLabel?: string;
+  isSubmitLocked?: boolean;
+  lockedSubmitLabel?: string;
 }
 
 export function DigitPad({
@@ -16,9 +18,11 @@ export function DigitPad({
   onGuess,
   disabled = false,
   submitLabel = 'GUESS',
+  isSubmitLocked = false,
+  lockedSubmitLabel = "WAITING FOR OPPONENT'S TURN",
 }: DigitPadProps): React.JSX.Element {
   const usedDigits = new Set(currentGuess.split(''));
-  const canGuess = !disabled && currentGuess.length === 4;
+  const canGuess = !disabled && !isSubmitLocked && currentGuess.length === 4;
 
   const handleKeyClick = (digit: string) => {
     if (disabled) return;
@@ -138,7 +142,15 @@ export function DigitPad({
 
       {/* Full Width Action Button (smaller, tighter) */}
       <div className="w-full mt-0.5">
-        {canGuess ? (
+        {isSubmitLocked ? (
+          <button
+            type="button"
+            disabled
+            className="w-full py-2.5 sm:py-3 rounded-full bg-paper text-ink-soft border-2 border-ink-soft font-bold text-xs sm:text-sm uppercase tracking-wider cursor-not-allowed opacity-80"
+          >
+            {lockedSubmitLabel}
+          </button>
+        ) : canGuess ? (
           <button
             type="button"
             onClick={onGuess}

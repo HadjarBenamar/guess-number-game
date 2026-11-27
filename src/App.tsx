@@ -11,6 +11,7 @@ export default function App(): React.JSX.Element {
   const [profile, setProfile] = useState<UserProfile>(() => loadUserProfile());
   const [screen, setScreen] = useState<AppScreen>('home');
   const [theme, setTheme] = useState<ThemeMode>(() => loadTheme());
+  const [onlineGameType, setOnlineGameType] = useState<'duel' | 'race'>('duel');
 
   useEffect(() => {
     saveUserProfile(profile);
@@ -38,6 +39,10 @@ export default function App(): React.JSX.Element {
     if (mode === 'bot') {
       setScreen('bot-game');
     } else if (mode === 'online') {
+      setOnlineGameType('duel');
+      setScreen('online-room');
+    } else if (mode === 'race') {
+      setOnlineGameType('race');
       setScreen('online-room');
     } else {
       setScreen('pass-and-play');
@@ -87,6 +92,7 @@ export default function App(): React.JSX.Element {
           <OnlineRoom
             profile={profile}
             theme={theme}
+            initialGameType={onlineGameType}
             onToggleTheme={handleToggleTheme}
             onUpdateProfile={handleUpdateProfile}
             onBackToHome={() => setScreen('home')}

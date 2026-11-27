@@ -7,6 +7,7 @@ import {
   update,
   onValue,
   off,
+  runTransaction,
   DatabaseReference,
 } from 'firebase/database';
 import { GuessRecord } from '../types/index';
@@ -58,25 +59,37 @@ export interface RoomData {
   code: string;
   createdAt: number;
   status: 'waiting' | 'lobby' | 'secret_entry' | 'playing' | 'ended' | 'abandoned';
+  gameType?: 'duel' | 'race';
   creator: RoomPlayerData;
   opponent?: RoomPlayerData | null;
   currentTurn: 'creator' | 'opponent';
   winner?: 'creator' | 'opponent' | null;
+  winTimestamp?: number | null;
   leftPlayerId?: string | null;
   rematch?: {
     creator?: boolean;
     opponent?: boolean;
   };
+  nudge?: {
+    timestamp: number;
+    from: 'creator' | 'opponent';
+    id: string;
+  } | null;
 }
 
 // Create a new room in Firebase
-export async function createRoomInFirebase(code: string, nickname: string): Promise<void> {
+export async function createRoomInFirebase(
+  code: string,
+  nickname: string,
+  gameType: 'duel' | 'race' = 'duel',
+): Promise<void> {
   const playerId = getMyPlayerId();
   const roomRef = ref(rtdb, `rooms/${code}`);
   const initialRoom: RoomData = {
     code,
     createdAt: Date.now(),
     status: 'waiting',
+    gameType,
     creator: {
       id: playerId,
       nickname: nickname || 'Player',
@@ -86,7 +99,9 @@ export async function createRoomInFirebase(code: string, nickname: string): Prom
     opponent: null,
     currentTurn: 'creator',
     winner: null,
+    winTimestamp: null,
     leftPlayerId: null,
+    nudge: null,
   };
   await set(roomRef, initialRoom);
 }
@@ -163,26 +178,67 @@ export async function submitSecretToFirebase(
   }
 }
 
-// Submit guess in duel
+// Submit guess in duel or race
 export async function submitGuessToFirebase(
   code: string,
   role: 'creator' | 'opponent',
   newGuesses: GuessRecord[],
   isWin: boolean,
+  isRaceMode: boolean = false,
 ): Promise<void> {
-  const otherRole = role === 'creator' ? 'opponent' : 'creator';
+  const roomRef = ref(rtdb, `rooms/${code}`);
+
+  if (isRaceMode) {
+    if (isWin) {
+      // Atomic transaction: first Firebase timestamp wins if both finish at the same time
+      await runTransaction(roomRef, (currentData) => {
+        if (!currentData) return currentData;
+        if (!currentData[role]) currentData[role] = {};
+        currentData[role].guesses = newGuesses;
+        if (!currentData.winner) {
+          currentData.winner = role;
+          currentData.winTimestamp = Date.now();
+          currentData.status = 'ended';
+        }
+        return currentData;
+      });
+      return;
+    }
+  }
+
   const updates: Record<string, any> = {
     [`${role}/guesses`]: newGuesses,
   };
 
-  if (isWin) {
-    updates.winner = role;
-    updates.status = 'ended';
+  if (isRaceMode) {
+    // Normal non-winning guess in race: simply update guesses without affecting turns
   } else {
-    updates.currentTurn = otherRole;
+    // Duel mode: turn-based
+    const otherRole = role === 'creator' ? 'opponent' : 'creator';
+    if (isWin) {
+      updates.winner = role;
+      updates.winTimestamp = Date.now();
+      updates.status = 'ended';
+    } else {
+      updates.currentTurn = otherRole;
+    }
   }
 
-  await update(ref(rtdb, `rooms/${code}`), updates);
+  await update(roomRef, updates);
+}
+
+// Send Nudge in Duel or Race
+export async function sendNudgeInFirebase(
+  code: string,
+  role: 'creator' | 'opponent',
+): Promise<void> {
+  await update(ref(rtdb, `rooms/${code}`), {
+    nudge: {
+      timestamp: Date.now(),
+      from: role,
+      id: Math.random().toString(36).slice(2, 9),
+    },
+  });
 }
 
 // Request / accept rematch in the SAME room with the SAME opponent
@@ -203,6 +259,8 @@ export async function requestRematchInFirebase(
     await update(roomRef, {
       status: 'secret_entry',
       winner: null,
+      winTimestamp: null,
+      nudge: null,
       currentTurn: 'creator',
       rematch: null,
       'creator/secret': null,

@@ -6,6 +6,7 @@ import {
 } from '../utils/gameLogic';
 import { CurrentGuessDisplay, HistoryDigitsDisplay, FeedbackCountsLabel } from './FeedbackRow';
 import { DigitPad } from './DigitPad';
+import { RedDigitsRow } from './RedDigitsRow';
 import { SecretEntry } from './SecretEntry';
 import { SparkleIcon, SunIcon, MoonIcon } from './icons/Icons';
 
@@ -45,6 +46,8 @@ export function PassAndPlay({
 
   const [guessSlots, setGuessSlots] = useState<(string | null)[]>([null, null, null, null]);
   const [highlightedDigit, setHighlightedDigit] = useState<string | null>(null);
+  const [p1RedDigits, setP1RedDigits] = useState<Set<string>>(() => new Set());
+  const [p2RedDigits, setP2RedDigits] = useState<Set<string>>(() => new Set());
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'p1' | 'p2'>('p1');
 
@@ -257,6 +260,8 @@ export function PassAndPlay({
   const handleRematch = () => {
     setP1Guesses([]);
     setP2Guesses([]);
+    setP1RedDigits(new Set());
+    setP2RedDigits(new Set());
     setGuessSlots([null, null, null, null]);
     setHighlightedDigit(null);
     setGameOutcome(null);
@@ -330,20 +335,9 @@ export function PassAndPlay({
         )}
       </div>
 
-      {/* Digit Pad */}
-      <div className="w-full my-0.5">
-        <DigitPad
-          currentGuess={currentGuess}
-          onAddDigit={handleAddDigit}
-          onDeleteDigit={handleDeleteDigit}
-          onGuess={handleGuess}
-          disabled={stage === 'game-over'}
-        />
-      </div>
-
       {/* Dual Histories Area: Tabs for Yours / Opponent */}
-      <div className="w-full mt-1.5 pt-2 border-t-2 border-ink flex-1 flex flex-col min-h-0">
-        <div className="flex gap-2 mb-1.5">
+      <div className="w-full mt-1 pt-1 border-t-2 border-ink flex-1 flex flex-col min-h-0">
+        <div className="flex gap-2 mb-1">
           <button
             type="button"
             onClick={() => setActiveTab('p1')}
@@ -368,9 +362,9 @@ export function PassAndPlay({
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto max-h-[280px] sm:max-h-[340px] flex flex-col gap-1.5 sm:gap-2 pr-1">
+        <div className="flex-1 overflow-y-auto max-h-[220px] sm:max-h-[280px] flex flex-col gap-1.5 sm:gap-2 pr-1">
           {displayedHistory.length === 0 ? (
-            <div className="my-auto text-center py-5 border-2 border-dashed border-ink/40 rounded-card p-3">
+            <div className="my-auto text-center py-4 border-2 border-dashed border-ink/40 rounded-card p-3">
               <p className="text-xs font-semibold text-ink-soft">
                 No guesses yet in this history.
               </p>
@@ -398,6 +392,41 @@ export function PassAndPlay({
               </div>
             ))
           )}
+        </div>
+      </div>
+
+      {/* Red Section under history and above keypad (Private to active player) */}
+      <div className="w-full flex flex-col">
+        <RedDigitsRow
+          redDigits={activePlayer === 'p1' ? p1RedDigits : p2RedDigits}
+          onToggleRed={(d) => {
+            if (activePlayer === 'p1') {
+              setP1RedDigits((prev) => {
+                const next = new Set(prev);
+                if (next.has(d)) next.delete(d);
+                else next.add(d);
+                return next;
+              });
+            } else {
+              setP2RedDigits((prev) => {
+                const next = new Set(prev);
+                if (next.has(d)) next.delete(d);
+                else next.add(d);
+                return next;
+              });
+            }
+          }}
+        />
+
+        {/* Digit Pad */}
+        <div className="w-full my-0.5">
+          <DigitPad
+            currentGuess={currentGuess}
+            onAddDigit={handleAddDigit}
+            onDeleteDigit={handleDeleteDigit}
+            onGuess={handleGuess}
+            disabled={stage === 'game-over'}
+          />
         </div>
       </div>
 

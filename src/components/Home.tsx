@@ -185,6 +185,30 @@ export function Home({
           </div>
         </button>
 
+        {/* Race Mode */}
+        <button
+          type="button"
+          onClick={() => setSelectedMode('race')}
+          className={`w-full p-4 rounded-card text-left transition-all flex items-center gap-4 cursor-pointer btn-press ${
+            selectedMode === 'race'
+              ? 'bg-paper border-3 border-ink shadow-hard-4'
+              : 'bg-paper border-2 border-ink hover:bg-paper-soft'
+          }`}
+        >
+          <div className="w-12 h-12 rounded-full border-2 border-ink flex items-center justify-center flex-shrink-0 bg-paper">
+            <span className="font-black text-xl text-ink">⚡</span>
+          </div>
+          <div className="flex-1">
+            <div className="flex items-center justify-between">
+              <span className="font-extrabold text-base uppercase text-ink">Race</span>
+              {selectedMode === 'race' && <span className="text-xs font-black uppercase text-ink">● Selected</span>}
+            </div>
+            <p className="text-xs font-medium text-ink-soft mt-0.5">
+              Simultaneous guessing. First to 4 greens wins.
+            </p>
+          </div>
+        </button>
+
         {/* Pass-and-Play Mode */}
         <button
           type="button"

@@ -1,4 +1,4 @@
-export type GameMode = 'bot' | 'online' | 'pass-and-play';
+export type GameMode = 'bot' | 'online' | 'race' | 'pass-and-play';
 
 export type AppScreen = 'home' | 'bot-game' | 'online-room' | 'pass-and-play' | 'profile';
 

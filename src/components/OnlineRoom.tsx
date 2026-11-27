@@ -8,6 +8,7 @@ import {
   enterLobbyAsCreator,
   submitSecretToFirebase,
   submitGuessToFirebase,
+  sendNudgeInFirebase,
   leaveRoomInFirebase,
   requestRematchInFirebase,
   subscribeToRoom,
@@ -16,12 +17,15 @@ import {
 import { evaluateGuess, isWinningGuess } from '../utils/gameLogic';
 import { CurrentGuessDisplay, HistoryDigitsDisplay, FeedbackCountsLabel } from './FeedbackRow';
 import { DigitPad } from './DigitPad';
+import { RedDigitsRow } from './RedDigitsRow';
+import { NudgeOverlay, PixelPawIcon } from './NudgeOverlay';
 import { SecretEntry } from './SecretEntry';
 import { SparkleIcon, SunIcon, MoonIcon } from './icons/Icons';
 
 interface OnlineRoomProps {
   profile: UserProfile;
   theme?: ThemeMode;
+  initialGameType?: 'duel' | 'race';
   onToggleTheme?: () => void;
   onUpdateProfile: (updated: UserProfile) => void;
   onBackToHome: () => void;
@@ -40,6 +44,7 @@ type OnlineView =
 export function OnlineRoom({
   profile,
   theme = 'light',
+  initialGameType = 'duel',
   onToggleTheme,
   onUpdateProfile,
   onBackToHome,
@@ -57,6 +62,11 @@ export function OnlineRoom({
   const [roomData, setRoomData] = useState<RoomData | null>(null);
   const [guessSlots, setGuessSlots] = useState<(string | null)[]>([null, null, null, null]);
   const [highlightedDigit, setHighlightedDigit] = useState<string | null>(null);
+  const [redDigits, setRedDigits] = useState<Set<string>>(() => new Set());
+  const [nudgeCooldown, setNudgeCooldown] = useState<number>(0);
+  const [showNudgeOverlay, setShowNudgeOverlay] = useState<boolean>(false);
+  const lastNudgeIdRef = useRef<string | null>(null);
+
   const [isRematchLoading, setIsRematchLoading] = useState<boolean>(false);
   const [activeHistoryTab, setActiveHistoryTab] = useState<'yours' | 'opponent'>('yours');
   const [hasAwardedXp, setHasAwardedXp] = useState<boolean>(false);
@@ -64,13 +74,41 @@ export function OnlineRoom({
   const unsubscribeRef = useRef<(() => void) | null>(null);
   const playerId = getMyPlayerId();
 
+  // Is current game race mode?
+  const isRace = (roomData?.gameType || initialGameType) === 'race';
+  const isMyTurn = roomData?.status === 'playing' && roomData?.currentTurn === myRole;
+
   // Form current guess string from slots
   const currentGuess = guessSlots.every((s) => s !== null && s !== '')
     ? guessSlots.join('')
     : guessSlots.filter(Boolean).join('');
 
+  // Nudge cooldown timer (15 seconds)
+  useEffect(() => {
+    if (nudgeCooldown <= 0) return;
+    const interval = setInterval(() => {
+      setNudgeCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, [nudgeCooldown]);
+
+  // Listen for incoming nudges from opponent
+  useEffect(() => {
+    if (!roomData?.nudge) return;
+    if (roomData.nudge.from !== myRole && roomData.nudge.id !== lastNudgeIdRef.current) {
+      lastNudgeIdRef.current = roomData.nudge.id;
+      setShowNudgeOverlay(true);
+      const timer = setTimeout(() => {
+        setShowNudgeOverlay(false);
+      }, 2000);
+      return () => clearTimeout(timer);
+    }
+  }, [roomData?.nudge, myRole]);
+
+  // Keypad filling is allowed even during opponent's turn in Duel (only GUESS button is locked).
+  // In Race, unlimited simultaneous guessing.
   const handleAddDigit = (digit: string) => {
-    if (!isMyTurn || roomData?.status !== 'playing') return;
+    if (roomData?.status !== 'playing') return;
     setGuessSlots((prev) => {
       if (prev.includes(digit)) return prev;
       const next = [...prev];
@@ -83,7 +121,7 @@ export function OnlineRoom({
   };
 
   const handleDeleteDigit = () => {
-    if (!isMyTurn || roomData?.status !== 'playing') return;
+    if (roomData?.status !== 'playing') return;
     setGuessSlots((prev) => {
       const next = [...prev];
       for (let i = 3; i >= 0; i--) {
@@ -97,7 +135,7 @@ export function OnlineRoom({
   };
 
   const handleSlotDrop = (digit: string, slotIndex: number) => {
-    if (!isMyTurn || roomData?.status !== 'playing') return;
+    if (roomData?.status !== 'playing') return;
     setGuessSlots((prev) => {
       const next = [...prev];
       const existingIdx = next.indexOf(digit);
@@ -110,7 +148,7 @@ export function OnlineRoom({
   };
 
   const handleSlotClick = (slotIndex: number) => {
-    if (!isMyTurn || roomData?.status !== 'playing') return;
+    if (roomData?.status !== 'playing') return;
     setGuessSlots((prev) => {
       const next = [...prev];
       next[slotIndex] = null;
@@ -151,6 +189,7 @@ export function OnlineRoom({
     if (roomData.status === 'secret_entry' && view !== 'secret-entry' && view !== 'waiting-secrets') {
       setGuessSlots([null, null, null, null]);
       setHighlightedDigit(null);
+      setRedDigits(new Set());
       setHasAwardedXp(false);
       setView('secret-entry');
       return;
@@ -191,7 +230,7 @@ export function OnlineRoom({
     setMyRole('creator');
     setHasAwardedXp(false);
     setView('create');
-    await createRoomInFirebase(code, profile.nickname);
+    await createRoomInFirebase(code, profile.nickname, isRace ? 'race' : 'duel');
     startListening(code);
   };
 
@@ -269,11 +308,11 @@ export function OnlineRoom({
     await submitSecretToFirebase(roomCode, myRole, secret);
   };
 
-  // Active player submits a guess in duel
+  // Active player submits a guess in duel or race
   const handleMyGuess = async () => {
     if (!roomData || currentGuess.length !== 4) return;
-    const isMyTurn = roomData.currentTurn === myRole;
-    if (!isMyTurn || roomData.status !== 'playing') return;
+    if (!isRace && !isMyTurn) return;
+    if (roomData.status !== 'playing') return;
 
     const otherRole = myRole === 'creator' ? 'opponent' : 'creator';
     const otherPlayerData = roomData[otherRole];
@@ -296,7 +335,14 @@ export function OnlineRoom({
     const isWin = isWinningGuess(feedback);
     const updated = [newRecord, ...myExistingGuesses];
     setGuessSlots([null, null, null, null]);
-    await submitGuessToFirebase(roomCode, myRole, updated, isWin);
+    await submitGuessToFirebase(roomCode, myRole, updated, isWin, isRace);
+  };
+
+  // Nudge opponent (15s cooldown)
+  const handleSendNudge = async () => {
+    if (!roomCode || nudgeCooldown > 0) return;
+    setNudgeCooldown(15);
+    await sendNudgeInFirebase(roomCode, myRole);
   };
 
   // Leave room / forfeit
@@ -318,9 +364,13 @@ export function OnlineRoom({
   const myLast = myGuesses.length > 0 ? myGuesses[0] : null;
   const oppLast = opponentGuesses.length > 0 ? opponentGuesses[0] : null;
 
+  // Race opponent progress: 0 to 4 greens (25% per green). Black fill only, never green, no numbers.
+  const oppGreensList = opponentGuesses.map((g) => g.greenCount || 0);
+  const oppMaxGreens = oppGreensList.length > 0 ? Math.max(...oppGreensList) : 0;
+  const oppProgressPercent = Math.min(100, (oppMaxGreens / 4) * 100);
+
   // Check if both players are present in lobby
   const bothInLobby = Boolean(creatorData?.inLobby && opponentData?.inLobby);
-  const isMyTurn = roomData?.status === 'playing' && roomData?.currentTurn === myRole;
 
   // View: Secret Setup
   if (view === 'secret-entry') {
@@ -367,7 +417,7 @@ export function OnlineRoom({
           ← Exit
         </button>
         <span className="font-black text-sm uppercase tracking-wider text-ink">
-          FRIENDS ONLINE
+          {isRace ? 'RACE' : 'FRIENDS ONLINE'}
         </span>
         <div className="flex items-center gap-1.5">
           {view === 'duel' && (
@@ -439,7 +489,7 @@ export function OnlineRoom({
                 ✦
               </div>
               <h2 className="text-xl font-black uppercase text-ink">
-                Host a Duel
+                {isRace ? 'Host a Race' : 'Host a Duel'}
               </h2>
               <p className="text-xs font-semibold text-ink-soft max-w-[280px]">
                 Create a 4-character room code. A real friend must join before the lobby opens.
@@ -627,98 +677,151 @@ export function OnlineRoom({
         </div>
       )}
 
-      {/* Duel Screen */}
+      {/* Duel or Race Playing Screen */}
       {view === 'duel' && (
         <div className="flex-1 flex flex-col justify-between">
-          {/* Turn Indicator & Score Bar */}
-          <div className="w-full flex items-center justify-between py-1.5 border-b border-ink/20">
-            <div
-              className={`py-1 px-2.5 rounded-full text-xs font-black uppercase tracking-wider border-2 border-ink ${
-                isMyTurn
-                  ? 'bg-ink text-paper shadow-hard-2'
-                  : 'bg-paper text-ink-soft border-ink-soft'
-              }`}
-            >
-              {isMyTurn ? 'YOUR TURN' : "OPPONENT'S TURN"}
-            </div>
+          {/* Top Status Area: Progress bar for Race, Turn & Score for Duel */}
+          {isRace ? (
+            <div className="w-full flex items-center justify-between py-1 px-1 border-b border-ink/20">
+              <div className="flex-1 mr-3">
+                <div className="flex items-center justify-between text-[11px] font-black uppercase text-ink mb-1">
+                  <span>Opponent Progress</span>
+                </div>
+                {/* User fix 1: Opponent progress bar is black fill only, never green, no numbers on it. */}
+                <div className="w-full h-3 rounded-full border-2 border-ink bg-paper overflow-hidden p-[1px]">
+                  <div
+                    className="h-full bg-ink rounded-full transition-all duration-300"
+                    style={{ width: `${oppProgressPercent}%` }}
+                  />
+                </div>
+              </div>
 
-            {/* Top Score Bar: Exactly matches latest history counts */}
-            <div className="text-right text-xs font-bold text-ink tabular-nums">
-              <span>
-                You: <span className="text-feedback-green">{myLast ? myLast.greenCount : 0} green</span>, <span className="text-feedback-yellow">{myLast ? myLast.yellowCount : 0} yellow</span>
-              </span>
-              <span className="mx-1.5 text-ink-soft">·</span>
-              <span>
-                Opponent: <span className="text-feedback-green">{oppLast ? oppLast.greenCount : 0} green</span>, <span className="text-feedback-yellow">{oppLast ? oppLast.yellowCount : 0} yellow</span>
-              </span>
+              {/* Nudge Button: User fix 2: text + paw image only, NO emoji */}
+              <button
+                type="button"
+                onClick={handleSendNudge}
+                disabled={nudgeCooldown > 0}
+                className={`py-1 px-2.5 rounded-full border-2 border-ink font-bold text-[11px] uppercase flex items-center gap-1.5 transition-all btn-press flex-shrink-0 ${
+                  nudgeCooldown > 0
+                    ? 'bg-paper text-ink-soft border-ink-soft cursor-not-allowed opacity-70'
+                    : 'bg-paper text-ink hover:bg-paper-soft cursor-pointer shadow-hard-2'
+                }`}
+                title="Nudge opponent"
+              >
+                <PixelPawIcon className="w-3.5 h-3.5" />
+                <span>{nudgeCooldown > 0 ? `Nudge (${nudgeCooldown}s)` : 'Nudge'}</span>
+              </button>
             </div>
-          </div>
+          ) : (
+            <div className="w-full flex items-center justify-between py-1.5 border-b border-ink/20">
+              <div className="flex items-center gap-2">
+                <div
+                  className={`py-1 px-2.5 rounded-full text-xs font-black uppercase tracking-wider border-2 border-ink ${
+                    isMyTurn
+                      ? 'bg-ink text-paper shadow-hard-2'
+                      : 'bg-paper text-ink-soft border-ink-soft'
+                  }`}
+                >
+                  {isMyTurn ? 'YOUR TURN' : "OPPONENT'S TURN"}
+                </div>
+                {!isMyTurn && (
+                  <button
+                    type="button"
+                    onClick={handleSendNudge}
+                    disabled={nudgeCooldown > 0}
+                    className={`py-1 px-2.5 rounded-full border-2 border-ink font-bold text-[11px] uppercase flex items-center gap-1.5 transition-all btn-press ${
+                      nudgeCooldown > 0
+                        ? 'bg-paper text-ink-soft border-ink-soft cursor-not-allowed opacity-70'
+                        : 'bg-paper text-ink hover:bg-paper-soft cursor-pointer shadow-hard-2'
+                    }`}
+                    title="Nudge opponent"
+                  >
+                    <PixelPawIcon className="w-3.5 h-3.5" />
+                    <span>{nudgeCooldown > 0 ? `Nudge (${nudgeCooldown}s)` : 'Nudge'}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Top Score Bar: Exactly matches latest history counts */}
+              <div className="text-right text-xs font-bold text-ink tabular-nums">
+                <span>
+                  You: <span className="text-feedback-green">{myLast ? myLast.greenCount : 0} green</span>, <span className="text-feedback-yellow">{myLast ? myLast.yellowCount : 0} yellow</span>
+                </span>
+                <span className="mx-1.5 text-ink-soft">·</span>
+                <span>
+                  Opponent: <span className="text-feedback-green">{oppLast ? oppLast.greenCount : 0} green</span>, <span className="text-feedback-yellow">{oppLast ? oppLast.yellowCount : 0} yellow</span>
+                </span>
+              </div>
+            </div>
+          )}
 
           <div className="text-center py-0.5 text-[11px] font-semibold text-ink-soft">
             First to 4 greens wins · Unlimited guesses
           </div>
 
           {/* Current Guess Display (Supports drag & drop onto individual slots) */}
-          <div className="my-1 flex flex-col items-center">
+          <div className="my-0.5 flex flex-col items-center">
             <CurrentGuessDisplay
               slots={guessSlots}
               onSlotDrop={handleSlotDrop}
               onSlotClick={handleSlotClick}
             />
-            {!isMyTurn && (
+            {!isRace && !isMyTurn && (
               <p className="text-xs font-bold text-ink-soft mt-1 uppercase tracking-wide">
                 Waiting for opponent to guess…
               </p>
             )}
           </div>
 
-          {/* Digit Pad */}
-          <div className="w-full my-0.5">
-            <DigitPad
-              currentGuess={currentGuess}
-              onAddDigit={handleAddDigit}
-              onDeleteDigit={handleDeleteDigit}
-              onGuess={handleMyGuess}
-              disabled={!isMyTurn || roomData?.status !== 'playing'}
-            />
-          </div>
+          {/* Guesses History list */}
+          <div className="w-full mt-1 pt-1 border-t-2 border-ink flex-1 flex flex-col min-h-0">
+            {isRace ? (
+              // In Race mode: opponent guesses are HIDDEN, show only player's own history
+              <div className="flex items-center justify-between mb-1 px-0.5">
+                <span className="text-xs font-black uppercase tracking-wider text-ink">
+                  Your Guesses ({myGuesses.length})
+                </span>
+                <span className="text-[11px] font-semibold text-ink-soft">
+                  Newest at top
+                </span>
+              </div>
+            ) : (
+              // In Duel mode: tab between Yours and Opponent
+              <div className="flex gap-2 mb-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveHistoryTab('yours')}
+                  className={`flex-1 py-1 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
+                    activeHistoryTab === 'yours'
+                      ? 'bg-ink text-paper border-2 border-ink shadow-hard-2'
+                      : 'bg-paper text-ink border-2 border-ink hover:bg-paper-soft'
+                  }`}
+                >
+                  Yours ({myGuesses.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveHistoryTab('opponent')}
+                  className={`flex-1 py-1 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
+                    activeHistoryTab === 'opponent'
+                      ? 'bg-ink text-paper border-2 border-ink shadow-hard-2'
+                      : 'bg-paper text-ink border-2 border-ink hover:bg-paper-soft'
+                  }`}
+                >
+                  Opponent ({opponentGuesses.length})
+                </button>
+              </div>
+            )}
 
-          {/* Dual Histories */}
-          <div className="w-full mt-1.5 pt-2 border-t-2 border-ink flex-1 flex flex-col min-h-0">
-            <div className="flex gap-2 mb-1.5">
-              <button
-                type="button"
-                onClick={() => setActiveHistoryTab('yours')}
-                className={`flex-1 py-1 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
-                  activeHistoryTab === 'yours'
-                    ? 'bg-ink text-paper border-2 border-ink shadow-hard-2'
-                    : 'bg-paper text-ink border-2 border-ink hover:bg-paper-soft'
-                }`}
-              >
-                Yours ({myGuesses.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveHistoryTab('opponent')}
-                className={`flex-1 py-1 rounded-full text-xs font-black uppercase tracking-wider transition-all btn-press ${
-                  activeHistoryTab === 'opponent'
-                    ? 'bg-ink text-paper border-2 border-ink shadow-hard-2'
-                    : 'bg-paper text-ink border-2 border-ink hover:bg-paper-soft'
-                }`}
-              >
-                Opponent ({opponentGuesses.length})
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto max-h-[280px] sm:max-h-[340px] flex flex-col gap-1.5 sm:gap-2 pr-1">
-              {(activeHistoryTab === 'yours' ? myGuesses : opponentGuesses).length === 0 ? (
-                <div className="my-auto text-center py-5 border-2 border-dashed border-ink/40 rounded-card p-3">
+            <div className="flex-1 overflow-y-auto max-h-[220px] sm:max-h-[280px] flex flex-col gap-1.5 sm:gap-2 pr-1">
+              {(isRace ? myGuesses : (activeHistoryTab === 'yours' ? myGuesses : opponentGuesses)).length === 0 ? (
+                <div className="my-auto text-center py-4 border-2 border-dashed border-ink/40 rounded-card p-3">
                   <p className="text-xs font-semibold text-ink-soft">
-                    No guesses yet in this history.
+                    No guesses yet — your first guess goes here.
                   </p>
                 </div>
               ) : (
-                (activeHistoryTab === 'yours' ? myGuesses : opponentGuesses).map((rec) => (
+                (isRace ? myGuesses : (activeHistoryTab === 'yours' ? myGuesses : opponentGuesses)).map((rec) => (
                   <div
                     key={rec.guessNumber}
                     className="w-full bg-paper border-2 border-ink rounded-lg sm:rounded-card p-1.5 sm:p-2 shadow-hard-2 flex items-center justify-between"
@@ -740,6 +843,34 @@ export function OnlineRoom({
                   </div>
                 ))
               )}
+            </div>
+          </div>
+
+          {/* Red section: under history and above keypad */}
+          <div className="w-full flex flex-col">
+            <RedDigitsRow
+              redDigits={redDigits}
+              onToggleRed={(d) =>
+                setRedDigits((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(d)) next.delete(d);
+                  else next.add(d);
+                  return next;
+                })
+              }
+            />
+
+            {/* Digit Pad */}
+            <div className="w-full my-0.5">
+              <DigitPad
+                currentGuess={currentGuess}
+                onAddDigit={handleAddDigit}
+                onDeleteDigit={handleDeleteDigit}
+                onGuess={handleMyGuess}
+                disabled={roomData?.status !== 'playing'}
+                isSubmitLocked={!isRace && !isMyTurn}
+                lockedSubmitLabel="WAITING..."
+              />
             </div>
           </div>
         </div>
@@ -775,7 +906,7 @@ export function OnlineRoom({
         </div>
       )}
 
-      {/* Duel Game Ended (Win / Loss) */}
+      {/* Game Ended (Win / Loss) */}
       {roomData?.status === 'ended' && (
         <div className="fixed inset-0 bg-ink/60 flex items-center justify-center p-4 z-50">
           <div className="w-full max-w-sm bg-paper border-3 border-ink rounded-card shadow-hard-4 p-6 flex flex-col items-center text-center relative">
@@ -791,7 +922,13 @@ export function OnlineRoom({
             </h3>
 
             <p className="text-xs font-bold text-ink-soft uppercase tracking-wider mt-1">
-              {roomData.winner === myRole ? '+100 XP Earned' : '+20 XP Earned'}
+              {isRace
+                ? roomData.winner === myRole
+                  ? `First to 4 greens in ${myGuesses.length} guesses (+100 XP)`
+                  : `Opponent finished first in ${opponentGuesses.length} guesses (+20 XP)`
+                : roomData.winner === myRole
+                ? '+100 XP Earned'
+                : '+20 XP Earned'}
             </p>
 
             <div className="w-full my-4 p-3 border-2 border-ink rounded-input bg-paper-soft flex justify-around text-center">
@@ -870,6 +1007,9 @@ export function OnlineRoom({
           </div>
         </div>
       )}
+
+      {/* 2-Second Animated Flying Paws on Nudge */}
+      <NudgeOverlay show={showNudgeOverlay} />
     </div>
   );
 }
