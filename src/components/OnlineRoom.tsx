@@ -57,6 +57,8 @@ export function OnlineRoom({
   const [joinInput, setJoinInput] = useState<string>('');
   const [copied, setCopied] = useState<boolean>(false);
   const [joinError, setJoinError] = useState<string | null>(null);
+  const [isCreatingRoom, setIsCreatingRoom] = useState<boolean>(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
   const [myRole, setMyRole] = useState<'creator' | 'opponent'>('creator');
   const [roomData, setRoomData] = useState<RoomData | null>(null);
@@ -77,6 +79,8 @@ export function OnlineRoom({
   // Is current game race mode?
   const isRace = (roomData?.gameType || initialGameType) === 'race';
   const isMyTurn = roomData?.status === 'playing' && roomData?.currentTurn === myRole;
+  const firstFinisher = roomData?.firstFinisher;
+  const isFirstFinisher = Boolean(isRace && firstFinisher && firstFinisher.role === myRole);
 
   // Form current guess string from slots
   const currentGuess = guessSlots.every((s) => s !== null && s !== '')
@@ -106,9 +110,9 @@ export function OnlineRoom({
   }, [roomData?.nudge, myRole]);
 
   // Keypad filling is allowed even during opponent's turn in Duel (only GUESS button is locked).
-  // In Race, unlimited simultaneous guessing.
+  // In Race, unlimited simultaneous guessing until a player has finished their allowed guesses.
   const handleAddDigit = (digit: string) => {
-    if (roomData?.status !== 'playing') return;
+    if (roomData?.status !== 'playing' || isFirstFinisher) return;
     setGuessSlots((prev) => {
       if (prev.includes(digit)) return prev;
       const next = [...prev];
@@ -121,7 +125,7 @@ export function OnlineRoom({
   };
 
   const handleDeleteDigit = () => {
-    if (roomData?.status !== 'playing') return;
+    if (roomData?.status !== 'playing' || isFirstFinisher) return;
     setGuessSlots((prev) => {
       const next = [...prev];
       for (let i = 3; i >= 0; i--) {
@@ -135,7 +139,7 @@ export function OnlineRoom({
   };
 
   const handleSlotDrop = (digit: string, slotIndex: number) => {
-    if (roomData?.status !== 'playing') return;
+    if (roomData?.status !== 'playing' || isFirstFinisher) return;
     setGuessSlots((prev) => {
       const next = [...prev];
       const existingIdx = next.indexOf(digit);
@@ -148,7 +152,7 @@ export function OnlineRoom({
   };
 
   const handleSlotClick = (slotIndex: number) => {
-    if (roomData?.status !== 'playing') return;
+    if (roomData?.status !== 'playing' || isFirstFinisher) return;
     setGuessSlots((prev) => {
       const next = [...prev];
       next[slotIndex] = null;
@@ -213,7 +217,8 @@ export function OnlineRoom({
     // Handle game completion awards
     if (roomData.status === 'ended' && !hasAwardedXp) {
       const isWinner = roomData.winner === myRole;
-      const xpEarned = isWinner ? 100 : 20;
+      const isDraw = roomData.winner === 'draw';
+      const xpEarned = isWinner ? 100 : isDraw ? 50 : 20;
       setHasAwardedXp(true);
 
       onUpdateProfile({
@@ -222,7 +227,7 @@ export function OnlineRoom({
         stats: {
           gamesPlayed: profile.stats.gamesPlayed + 1,
           gamesWon: isWinner ? profile.stats.gamesWon + 1 : profile.stats.gamesWon,
-          currentStreak: isWinner ? profile.stats.currentStreak + 1 : 0,
+          currentStreak: isWinner ? profile.stats.currentStreak + 1 : isDraw ? profile.stats.currentStreak : 0,
           bestStreak: Math.max(
             profile.stats.bestStreak,
             isWinner ? profile.stats.currentStreak + 1 : 0,
@@ -232,15 +237,29 @@ export function OnlineRoom({
     }
   }, [roomData, view, myRole, hasAwardedXp, playerId, profile, onUpdateProfile]);
 
-  // Creator starts room creation
+  // Creator starts room creation: verifies write before showing code
   const handleStartCreate = async () => {
+    if (isCreatingRoom) return;
+    setIsCreatingRoom(true);
+    setCreateError(null);
     const code = generateRoomCode();
-    setRoomCode(code);
-    setMyRole('creator');
-    setHasAwardedXp(false);
-    setView('create');
-    await createRoomInFirebase(code, profile.nickname, isRace ? 'race' : 'duel');
-    startListening(code);
+    try {
+      const result = await createRoomInFirebase(code, profile.nickname, isRace ? 'race' : 'duel');
+      if (!result.success) {
+        setCreateError(result.error || 'Failed to create room. Please try again.');
+        return;
+      }
+      const verifiedCode = result.code || code;
+      setRoomCode(verifiedCode);
+      setMyRole('creator');
+      setHasAwardedXp(false);
+      setView('create');
+      startListening(verifiedCode);
+    } catch (err: any) {
+      setCreateError(err?.message || 'Error creating room.');
+    } finally {
+      setIsCreatingRoom(false);
+    }
   };
 
   // Creator enters lobby once real friend has joined
@@ -321,6 +340,7 @@ export function OnlineRoom({
   const handleMyGuess = async () => {
     if (!roomData || currentGuess.length !== 4) return;
     if (!isRace && !isMyTurn) return;
+    if (isFirstFinisher) return;
     if (roomData.status !== 'playing') return;
 
     let targetSecret: string | undefined;
@@ -383,6 +403,10 @@ export function OnlineRoom({
   const oppGreensList = opponentGuesses.map((g) => g.greenCount || 0);
   const oppMaxGreens = oppGreensList.length > 0 ? Math.max(...oppGreensList) : 0;
   const oppProgressPercent = Math.min(100, (oppMaxGreens / 4) * 100);
+
+  // Race mode fewest-guesses rule helpers
+  const isTrailingFinisher = Boolean(isRace && firstFinisher && firstFinisher.role !== myRole);
+  const guessesLeftToFinish = isTrailingFinisher ? Math.max(0, firstFinisher!.guessCount - myGuesses.length) : 0;
 
   // Check if both players are present in lobby
   const bothInLobby = Boolean(creatorData?.inLobby && opponentData?.inLobby);
@@ -473,6 +497,7 @@ export function OnlineRoom({
               onClick={() => {
                 setTab('create');
                 setJoinError(null);
+                setCreateError(null);
               }}
               className={`flex-1 py-2 rounded-full font-black text-xs uppercase tracking-wider transition-all ${
                 tab === 'create'
@@ -487,6 +512,7 @@ export function OnlineRoom({
               onClick={() => {
                 setTab('join');
                 setJoinError(null);
+                setCreateError(null);
               }}
               className={`flex-1 py-2 rounded-full font-black text-xs uppercase tracking-wider transition-all ${
                 tab === 'join'
@@ -509,12 +535,22 @@ export function OnlineRoom({
               <p className="text-xs font-semibold text-ink-soft max-w-[280px]">
                 Create a 4-character room code. A real friend must join before the lobby opens.
               </p>
+              {createError && (
+                <p className="text-xs font-bold text-ink uppercase tracking-wide bg-paper-soft py-1 px-3 border border-ink rounded-md max-w-xs text-center">
+                  {createError}
+                </p>
+              )}
               <button
                 type="button"
                 onClick={handleStartCreate}
-                className="w-full max-w-xs py-4 rounded-full bg-ink text-paper border-2 border-ink font-black text-base uppercase tracking-wider shadow-hard-4 btn-press cursor-pointer mt-2"
+                disabled={isCreatingRoom}
+                className={`w-full max-w-xs py-4 rounded-full border-2 border-ink font-black text-base uppercase tracking-wider shadow-hard-4 btn-press mt-2 transition-all ${
+                  isCreatingRoom
+                    ? 'bg-paper text-ink-soft border-ink-soft cursor-not-allowed opacity-80'
+                    : 'bg-ink text-paper cursor-pointer'
+                }`}
               >
-                CREATE ROOM
+                {isCreatingRoom ? 'CREATING ROOM...' : 'CREATE ROOM'}
               </button>
             </div>
           ) : (
@@ -793,6 +829,28 @@ export function OnlineRoom({
                 Waiting for opponent to guess…
               </p>
             )}
+            {/* Race mode status for finished player */}
+            {isFirstFinisher && (
+              <div className="mt-1 px-3 py-1 bg-paper border-2 border-ink rounded-md shadow-hard-2 text-center max-w-xs animate-pulse">
+                <p className="text-xs font-black text-ink uppercase tracking-tight">
+                  You got it in {firstFinisher!.guessCount} guesses!
+                </p>
+                <p className="text-[10px] font-semibold text-ink-soft">
+                  Waiting for opponent to finish their {firstFinisher!.guessCount}th guess…
+                </p>
+              </div>
+            )}
+            {/* Race mode status for trailing player */}
+            {isTrailingFinisher && (
+              <div className="mt-1 px-3 py-1 bg-paper border-2 border-ink rounded-md shadow-hard-2 text-center max-w-xs">
+                <p className="text-xs font-black text-ink uppercase tracking-tight">
+                  Opponent got it in {firstFinisher!.guessCount}
+                </p>
+                <p className="text-[11px] font-bold text-ink">
+                  You have <span className="underline">{guessesLeftToFinish}</span> {guessesLeftToFinish === 1 ? 'guess' : 'guesses'} left to beat / tie them.
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Guesses History list */}
@@ -889,9 +947,9 @@ export function OnlineRoom({
                 onAddDigit={handleAddDigit}
                 onDeleteDigit={handleDeleteDigit}
                 onGuess={handleMyGuess}
-                disabled={roomData?.status !== 'playing'}
-                isSubmitLocked={!isRace && !isMyTurn}
-                lockedSubmitLabel="WAITING..."
+                disabled={roomData?.status !== 'playing' || isFirstFinisher}
+                isSubmitLocked={(!isRace && !isMyTurn) || isFirstFinisher}
+                lockedSubmitLabel={isFirstFinisher ? 'CODE BROKEN!' : 'WAITING...'}
               />
             </div>
           </div>
@@ -940,14 +998,20 @@ export function OnlineRoom({
             </div>
 
             <h3 className="text-2xl font-black uppercase tracking-tight text-ink mt-1">
-              {roomData.winner === myRole ? 'YOU WIN!' : 'OPPONENT WINS'}
+              {roomData.winner === 'draw'
+                ? "IT'S A DRAW!"
+                : roomData.winner === myRole
+                ? 'YOU WIN!'
+                : 'OPPONENT WINS'}
             </h3>
 
             <p className="text-xs font-bold text-ink-soft uppercase tracking-wider mt-1">
               {isRace
-                ? roomData.winner === myRole
-                  ? `First to 4 greens in ${myGuesses.length} guesses (+100 XP)`
-                  : `Opponent finished first in ${opponentGuesses.length} guesses (+20 XP)`
+                ? roomData.winner === 'draw'
+                  ? `Both players broke the code in ${myGuesses.length} guesses! (+50 XP)`
+                  : roomData.winner === myRole
+                  ? `You broke the code in fewer guesses (${myGuesses.length} vs ${opponentGuesses.length}) (+100 XP)`
+                  : `Opponent broke the code in fewer guesses (${opponentGuesses.length} vs ${myGuesses.length}) (+20 XP)`
                 : roomData.winner === myRole
                 ? '+100 XP Earned'
                 : '+20 XP Earned'}

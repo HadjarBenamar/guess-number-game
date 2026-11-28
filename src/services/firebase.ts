@@ -47,6 +47,11 @@ export function generateRoomCode(): string {
   return code;
 }
 
+export interface FirstFinisherData {
+  role: 'creator' | 'opponent';
+  guessCount: number;
+}
+
 export interface RoomPlayerData {
   id: string;
   nickname: string;
@@ -65,7 +70,8 @@ export interface RoomData {
   creator: RoomPlayerData;
   opponent?: RoomPlayerData | null;
   currentTurn: 'creator' | 'opponent';
-  winner?: 'creator' | 'opponent' | null;
+  winner?: 'creator' | 'opponent' | 'draw' | null;
+  firstFinisher?: FirstFinisherData | null;
   winTimestamp?: number | null;
   leftPlayerId?: string | null;
   rematch?: {
@@ -84,79 +90,117 @@ export async function createRoomInFirebase(
   code: string,
   nickname: string,
   gameType: 'duel' | 'race' = 'duel',
-): Promise<void> {
+): Promise<{ success: boolean; error?: string; code?: string }> {
   const playerId = getMyPlayerId();
-  const roomRef = ref(rtdb, `rooms/${code}`);
+  const cleanedCode = code.trim().toUpperCase();
+  const roomPath = `rooms/${cleanedCode}`;
+  const roomRef = ref(rtdb, roomPath);
   const isRace = gameType === 'race';
+
   const initialRoom: RoomData = {
-    code,
+    code: cleanedCode,
     createdAt: Date.now(),
     status: 'waiting',
     gameType,
-    sharedSecret: isRace ? generateSecret() : undefined,
     creator: {
       id: playerId,
-      nickname: nickname || 'Player',
+      nickname: (nickname || 'Player').trim(),
       inLobby: isRace ? true : false,
       secretReady: isRace ? true : false,
     },
     opponent: null,
     currentTurn: 'creator',
     winner: null,
+    firstFinisher: null,
     winTimestamp: null,
     leftPlayerId: null,
     nudge: null,
   };
-  await set(roomRef, initialRoom);
+
+  // Only assign sharedSecret for race mode (do NOT include undefined keys in Firebase set)
+  if (isRace) {
+    initialRoom.sharedSecret = generateSecret();
+  }
+
+  try {
+    console.log(`[Firebase Create] Writing room "${cleanedCode}" to path: ${roomPath}`);
+    await set(roomRef, initialRoom);
+
+    // Read back verification: verify room was actually written before returning success
+    const verifySnap = await get(roomRef);
+    if (!verifySnap.exists() || verifySnap.val()?.code !== cleanedCode) {
+      console.error(`[Firebase Create] Read-back verification failed at ${roomPath}`);
+      return { success: false, error: 'Database write verification failed. Please try again.' };
+    }
+
+    console.log(`[Firebase Create] Room "${cleanedCode}" successfully written and verified in Firebase.`);
+    return { success: true, code: cleanedCode };
+  } catch (err: any) {
+    console.error(`[Firebase Create] Error writing to ${roomPath}:`, err);
+    return { success: false, error: err?.message || 'Failed to create room in database.' };
+  }
 }
 
 // Join an existing room in Firebase
 export async function joinRoomInFirebase(
   code: string,
   nickname: string,
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; room?: RoomData }> {
   const playerId = getMyPlayerId();
-  const roomRef = ref(rtdb, `rooms/${code}`);
-  const snap = await get(roomRef);
+  const cleanedCode = code.trim().toUpperCase();
+  const roomPath = `rooms/${cleanedCode}`;
+  console.log(`[Firebase Join] Looking up path: ${roomPath}, code searched: "${cleanedCode}"`);
 
-  if (!snap.exists()) {
-    return { success: false, error: 'Room not found — check the code and try again.' };
+  try {
+    const roomRef = ref(rtdb, roomPath);
+    const snap = await get(roomRef);
+
+    if (!snap.exists()) {
+      console.warn(`[Firebase Join] Room NOT found at path: ${roomPath}. Database URL: ${FIREBASE_CONFIG.databaseURL}`);
+      return {
+        success: false,
+        error: `Room "${cleanedCode}" not found (checked path: ${roomPath}). Please verify the code.`,
+      };
+    }
+
+    const room: RoomData = snap.val();
+
+    // Creator cannot join their own room
+    if (room.creator && room.creator.id === playerId) {
+      return { success: false, error: 'You cannot join your own room.' };
+    }
+
+    // Room is full if opponent already exists with different ID
+    if (room.opponent && room.opponent.id !== playerId) {
+      return { success: false, error: 'Room is full.' };
+    }
+
+    const isRace = room.gameType === 'race';
+
+    // Join as opponent
+    const opponentData: RoomPlayerData = {
+      id: playerId,
+      nickname: (nickname || 'Friend').trim(),
+      inLobby: true,
+      secretReady: isRace ? true : false,
+    };
+
+    const updates: Record<string, any> = {
+      opponent: opponentData,
+    };
+
+    if (isRace) {
+      // Race auto-starts when the second player joins: creator and joiner both go to 'playing' together
+      updates.status = 'playing';
+    }
+
+    await update(ref(rtdb, roomPath), updates);
+    console.log(`[Firebase Join] Successfully joined room at ${roomPath} (mode: ${room.gameType || 'duel'})`);
+    return { success: true, room };
+  } catch (err: any) {
+    console.error(`[Firebase Join] Error connecting to ${roomPath}:`, err);
+    return { success: false, error: err?.message || 'Failed to connect to room.' };
   }
-
-  const room: RoomData = snap.val();
-
-  // Creator cannot join their own room
-  if (room.creator && room.creator.id === playerId) {
-    return { success: false, error: 'You cannot join your own room.' };
-  }
-
-  // Room is full if opponent already exists with different ID
-  if (room.opponent && room.opponent.id !== playerId) {
-    return { success: false, error: 'Room is full.' };
-  }
-
-  const isRace = room.gameType === 'race';
-
-  // Join as opponent
-  const opponentData: RoomPlayerData = {
-    id: playerId,
-    nickname: nickname || 'Friend',
-    inLobby: true,
-    secretReady: isRace ? true : false,
-  };
-
-  const updates: Record<string, any> = {
-    opponent: opponentData,
-  };
-
-  if (isRace) {
-    // Race auto-starts when the second player joins: creator and joiner both go to 'playing' together
-    updates.status = 'playing';
-  }
-
-  await update(ref(rtdb, `rooms/${code}`), updates);
-
-  return { success: true };
 }
 
 // Creator enters lobby
@@ -199,42 +243,83 @@ export async function submitGuessToFirebase(
   isWin: boolean,
   isRaceMode: boolean = false,
 ): Promise<void> {
-  const roomRef = ref(rtdb, `rooms/${code}`);
+  const cleanedCode = code.trim().toUpperCase();
+  const roomRef = ref(rtdb, `rooms/${cleanedCode}`);
 
   if (isRaceMode) {
-    if (isWin) {
-      // Atomic transaction: first Firebase timestamp wins if both finish at the same time
-      await runTransaction(roomRef, (currentData) => {
-        if (!currentData) return currentData;
-        if (!currentData[role]) currentData[role] = {};
-        currentData[role].guesses = newGuesses;
-        if (!currentData.winner) {
-          currentData.winner = role;
-          currentData.winTimestamp = Date.now();
-          currentData.status = 'ended';
+    const myCount = newGuesses.length;
+    const otherRole = role === 'creator' ? 'opponent' : 'creator';
+
+    await runTransaction(roomRef, (currentData: RoomData | null) => {
+      if (!currentData) return currentData;
+      if (!currentData[role]) currentData[role] = {} as any;
+      currentData[role]!.guesses = newGuesses;
+
+      const otherGuesses = currentData[otherRole]?.guesses || [];
+      const otherCount = otherGuesses.length;
+      const existingFinisher = currentData.firstFinisher;
+
+      if (isWin) {
+        if (!existingFinisher) {
+          // This player is the first to solve in myCount guesses!
+          if (otherCount >= myCount) {
+            // Opponent has already made >= myCount guesses without solving: this player wins immediately!
+            currentData.winner = role;
+            currentData.status = 'ended';
+            currentData.winTimestamp = Date.now();
+          } else {
+            // Opponent has made fewer guesses: record first finisher, opponent gets up to myCount guesses
+            currentData.firstFinisher = {
+              role,
+              guessCount: myCount,
+            };
+          }
+        } else {
+          // Opponent finished first in existingFinisher.guessCount.
+          // This player also solved!
+          if (myCount < existingFinisher.guessCount) {
+            // Solved in fewer guesses: this player wins!
+            currentData.winner = role;
+            currentData.status = 'ended';
+            currentData.winTimestamp = Date.now();
+          } else if (myCount === existingFinisher.guessCount) {
+            // Solved in exact same guess count: TIE / DRAW!
+            currentData.winner = 'draw';
+            currentData.status = 'ended';
+            currentData.winTimestamp = Date.now();
+          }
         }
-        return currentData;
-      });
-      return;
-    }
+      } else {
+        // Non-winning guess
+        if (existingFinisher && existingFinisher.role !== role) {
+          // Opponent finished first in existingFinisher.guessCount.
+          // This player just made their myCount-th guess without solving.
+          if (myCount >= existingFinisher.guessCount) {
+            // Reached/exhausted allowed guesses without solving: first finisher wins!
+            currentData.winner = existingFinisher.role;
+            currentData.status = 'ended';
+            currentData.winTimestamp = Date.now();
+          }
+        }
+      }
+
+      return currentData;
+    });
+    return;
   }
 
+  // Duel mode: turn-based
   const updates: Record<string, any> = {
     [`${role}/guesses`]: newGuesses,
   };
 
-  if (isRaceMode) {
-    // Normal non-winning guess in race: simply update guesses without affecting turns
+  const otherRole = role === 'creator' ? 'opponent' : 'creator';
+  if (isWin) {
+    updates.winner = role;
+    updates.winTimestamp = Date.now();
+    updates.status = 'ended';
   } else {
-    // Duel mode: turn-based
-    const otherRole = role === 'creator' ? 'opponent' : 'creator';
-    if (isWin) {
-      updates.winner = role;
-      updates.winTimestamp = Date.now();
-      updates.status = 'ended';
-    } else {
-      updates.currentTurn = otherRole;
-    }
+    updates.currentTurn = otherRole;
   }
 
   await update(roomRef, updates);
@@ -245,7 +330,8 @@ export async function sendNudgeInFirebase(
   code: string,
   role: 'creator' | 'opponent',
 ): Promise<void> {
-  await update(ref(rtdb, `rooms/${code}`), {
+  const cleanedCode = code.trim().toUpperCase();
+  await update(ref(rtdb, `rooms/${cleanedCode}`), {
     nudge: {
       timestamp: Date.now(),
       from: role,
@@ -259,7 +345,8 @@ export async function requestRematchInFirebase(
   code: string,
   role: 'creator' | 'opponent',
 ): Promise<void> {
-  const roomRef = ref(rtdb, `rooms/${code}`);
+  const cleanedCode = code.trim().toUpperCase();
+  const roomRef = ref(rtdb, `rooms/${cleanedCode}`);
   const snap = await get(roomRef);
   if (!snap.exists()) return;
   const room: RoomData = snap.val();
@@ -269,11 +356,12 @@ export async function requestRematchInFirebase(
 
   if (otherAccepted) {
     if (room.gameType === 'race') {
-      // Race rematch: generate a NEW shared secret and start playing immediately
+      // Race rematch: generate a NEW shared secret, clear firstFinisher and guesses, start playing immediately
       await update(roomRef, {
         status: 'playing',
         sharedSecret: generateSecret(),
         winner: null,
+        firstFinisher: null,
         winTimestamp: null,
         nudge: null,
         currentTurn: 'creator',
@@ -286,6 +374,7 @@ export async function requestRematchInFirebase(
       await update(roomRef, {
         status: 'secret_entry',
         winner: null,
+        firstFinisher: null,
         winTimestamp: null,
         nudge: null,
         currentTurn: 'creator',
